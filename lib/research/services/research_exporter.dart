@@ -27,12 +27,12 @@ class ResearchExporter {
     final f = File('${dir.path}/$nombre');
     await f.writeAsString(csv);
 
-    await Share.shareXFiles(
-      [XFile(f.path, mimeType: 'text/csv')],
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile(f.path, mimeType: 'text/csv')],
       text: 'Datos ${tipo.codigo} — UTP-Guide (JIC 2026)',
       subject: nombre,
       sharePositionOrigin: sharePositionOrigin,
-    );
+    ));
     return filas;
   }
 

@@ -61,6 +61,10 @@
 	<string>UTP-Guide usa tu ubicación para detectar las balizas Bluetooth instaladas en el edificio y calcular tu posición en el mapa.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>UTP-Guide usa tu ubicación para detectar las balizas Bluetooth instaladas en el edificio y calcular tu posición en el mapa.</string>
+	<!-- Movimiento: sensors_plus >= 6 lo exige en iOS. Se usa el acelerómetro
+	     para pasar del mapa a la guía AR al levantar el teléfono (Fase 3). -->
+	<key>NSMotionUsageDescription</key>
+	<string>UTP-Guide usa el acelerómetro para detectar cuándo levantas el teléfono y mostrar la guía en realidad aumentada.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
