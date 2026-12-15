@@ -1,23 +1,37 @@
 import 'dart:math';
+import 'dart:ui' show PointMode;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+
 import '../../models/nodo.dart';
 import '../../models/position.dart';
 import '../../models/recinto.dart';
 import '../theme/app_theme.dart';
+import '../theme/mapa_paleta.dart';
 import 'mapa_painter.dart';
 import 'recintos_painter.dart';
 
 /// Widget reutilizable de mapa con comportamiento estilo Google Maps:
 /// pan, zoom, recentrar en el usuario, seguir al usuario, encuadrar
-/// la ruta. Mantiene coherencia perfecta entre el SVG de fondo y los
-/// dots dibujados encima usando un único rectángulo con [AspectRatio].
+/// la ruta o un recinto. Mantiene coherencia perfecta entre el SVG de fondo
+/// y lo dibujado encima usando un único rectángulo con [AspectRatio].
+///
+/// Capas, de abajo hacia arriba:
+/// 1. Fondo con retícula (fuera de la cámara: cubre toda la pantalla).
+/// 2. Base del plano: sombra del edificio, pasillos y recintos (estática).
+/// 3. Muros (SVG, teñido con la paleta).
+/// 4. Resaltado del recinto (aparece con fundido).
+/// 5. Etiquetas y símbolos de recintos (tamaño constante en pantalla).
+/// 6. Traza de calibración, puntos de interés, ruta y punto del usuario.
 ///
 /// El widget es **stateless desde la perspectiva del consumidor**: toda
 /// la información que necesita (mapa, ruta, posición del usuario) se
 /// pasa por constructor y se reacciona vía `didUpdateWidget`. Para
 /// disparar acciones imperativas (recentrar, encuadrar) se usa un
 /// [MapViewController] opcional.
+///
+/// Todas las animaciones respetan `MediaQuery.disableAnimationsOf`.
 ///
 /// Ver `docs/adr/0010-map-view-widget.md` para el razonamiento de
 /// arquitectura.
@@ -40,13 +54,11 @@ class MapView extends StatefulWidget {
   /// oculta el indicador.
   final Position? posicionTarget;
 
-  /// Lista de POIs a dibujar sobre el mapa (modo exploración).
-  /// Cada POI es un dot coloreado según su tipo (salón, baño, etc.).
-  /// Si está vacía, no se pinta nada extra.
+  /// Puntos de interés sin recinto propio (entradas, bebederos…), que se
+  /// dibujan como distintivos con ícono.
   final List<Nodo> pois;
 
-  /// ID del POI a destacar visualmente (anillo más grande + halo).
-  /// Útil cuando el usuario tocó cerca de un POI específico.
+  /// ID del POI a destacar visualmente.
   final String? poiResaltadoId;
 
   /// Polilínea de posiciones capturadas por [TrazaService]. Si está
@@ -63,8 +75,8 @@ class MapView extends StatefulWidget {
   final double maxZoom;
 
   /// Si se pasa, se notifica con las coordenadas en metros cuando el
-  /// usuario hace tap o drag sobre el mapa. Solo activo si
-  /// [panZoomHabilitado] = false (modo simulación).
+  /// usuario toca el mapa. Con [panZoomHabilitado] = false (modo
+  /// simulación) también se notifica al arrastrar.
   final ValueChanged<Offset>? onTapMundo;
 
   /// Controlador opcional para invocar operaciones de cámara
@@ -78,6 +90,15 @@ class MapView extends StatefulWidget {
 
   /// Id del recinto a resaltar (seleccionado o destino de la ruta).
   final String? recintoResaltadoId;
+
+  /// Cámara inicial: si true, encuadra la ruta; si no, el edificio
+  /// completo acercado [acercamientoInicial] veces sobre su centro.
+  final bool encuadrarRutaAlInicio;
+  final double acercamientoInicial;
+
+  /// Vista previa no interactiva (p. ej. la tarjeta del Home): sin gestos
+  /// ni animaciones continuas.
+  final bool estatico;
 
   const MapView({
     super.key,
@@ -96,17 +117,43 @@ class MapView extends StatefulWidget {
     this.traza = const [],
     this.plano = PlanoRecintos.vacio,
     this.recintoResaltadoId,
+    this.encuadrarRutaAlInicio = false,
+    this.acercamientoInicial = 1.0,
+    this.estatico = false,
   });
 
   @override
   State<MapView> createState() => _MapViewState();
 }
 
-class _MapViewState extends State<MapView>
-    with SingleTickerProviderStateMixin {
+class _MapViewState extends State<MapView> with TickerProviderStateMixin {
   late final TransformationController _viewerController;
-  late final AnimationController _animController;
+
+  /// Cámara: interpola entre dos matrices.
+  late final AnimationController _camara;
   Animation<Matrix4>? _animacionMatrix;
+
+  /// La ruta se dibuja desde el origen al aparecer (0→1).
+  late final AnimationController _entradaRuta;
+
+  /// Desplazamiento de las flechas de la ruta (bucle).
+  late final AnimationController _flujoRuta;
+
+  /// Pulso del punto del usuario (bucle).
+  late final AnimationController _pulso;
+
+  /// Fundido del recinto resaltado.
+  late final AnimationController _resaltado;
+
+  /// Deslizamiento del punto del usuario entre lecturas.
+  late final AnimationController _movUsuario;
+  Offset? _usuarioDesde;
+  Offset? _usuarioHasta;
+  final ValueNotifier<Offset?> _usuarioVisible = ValueNotifier<Offset?>(null);
+
+  /// Recinto que se está mostrando resaltado. Se conserva mientras se
+  /// desvanece, aunque el widget ya no tenga id.
+  Recinto? _recintoVisible;
 
   /// Tamaño del rectángulo del AspectRatio (donde realmente se dibuja
   /// el mapa). Se setea cuando el LayoutBuilder mide el espacio.
@@ -116,39 +163,90 @@ class _MapViewState extends State<MapView>
   /// aplicar la transformación). Se setea desde el LayoutBuilder externo.
   Size? _viewportSize;
 
-  /// El encuadre inicial de la ruta se hace UNA sola vez, cuando el layout
-  /// entrega por primera vez un tamaño válido. Antes el encuadre se disparaba
-  /// durante la carga (MapView aún sin montar, `_boxSize`/`_viewportSize`
-  /// null) y se perdía, dejando la cámara en un transform inválido: el mapa
-  /// "no aparecía" hasta que un rebuild externo (p. ej. togglear el overlay
-  /// de debug) lo forzaba. Esto lo vuelve determinístico.
+  /// El encuadre inicial se hace UNA sola vez, cuando el layout entrega por
+  /// primera vez un tamaño válido (antes de eso la cámara no puede calcular
+  /// nada y el encuadre se perdía).
   bool _encuadreInicialHecho = false;
 
-  /// Zoom actual, publicado aparte para que la capa de etiquetas se repinte
-  /// durante el pinch sin reconstruir el árbol.
+  /// Zoom actual, publicado aparte para que las capas se repinten durante el
+  /// pinch sin reconstruir el árbol.
   final ValueNotifier<double> _zoom = ValueNotifier<double>(1.0);
 
-  /// Textos maquetados de las etiquetas de recintos (ver
-  /// [EtiquetasRecintosCache]); sobrevive a los rebuilds por cada lectura BLE.
+  /// Textos e íconos maquetados (ver [EtiquetasRecintosCache]); sobrevive a
+  /// los rebuilds por cada lectura BLE.
   final EtiquetasRecintosCache _etiquetasCache = EtiquetasRecintosCache();
+
+  /// Huella del edificio en metros (unión de recintos y pasillos), para
+  /// encuadrar el edificio y no el lienzo completo.
+  Rect? _huella;
+
+  bool _sinAnimaciones = false;
 
   @override
   void initState() {
     super.initState();
     _viewerController = TransformationController()
       ..addListener(() => _zoom.value = _zoomActual);
-    _animController = AnimationController(
+    _camara = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 450),
     )..addListener(_aplicarAnimacionMatrix);
+    _entradaRuta = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _flujoRuta = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    _pulso = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
+    _resaltado =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 260),
+        )..addStatusListener((s) {
+          if (s == AnimationStatus.dismissed && mounted) {
+            setState(() => _recintoVisible = null);
+          }
+        });
+    _movUsuario = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 550),
+    )..addListener(_aplicarMovUsuario);
+
+    final p = widget.posicionUsuario;
+    _usuarioVisible.value = p == null ? null : Offset(p.x, p.y);
+    _recintoVisible = recintoPorId(widget.plano, widget.recintoResaltadoId);
+    _huella = _calcularHuella(widget.plano);
     widget.controller?._bind(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sinAnimaciones =
+        widget.estatico || MediaQuery.disableAnimationsOf(context);
+    if (_recintoVisible != null) _resaltado.value = 1;
+    if (widget.ruta.isNotEmpty && _entradaRuta.value == 0) {
+      _animarEntradaRuta();
+    }
+    _actualizarBucles();
   }
 
   @override
   void dispose() {
     widget.controller?._unbind(this);
     _viewerController.dispose();
-    _animController.dispose();
+    _camara.dispose();
+    _entradaRuta.dispose();
+    _flujoRuta.dispose();
+    _pulso.dispose();
+    _resaltado.dispose();
+    _movUsuario.dispose();
+    _usuarioVisible.dispose();
     _zoom.dispose();
     _etiquetasCache.limpiar();
     super.dispose();
@@ -158,11 +256,30 @@ class _MapViewState extends State<MapView>
   void didUpdateWidget(MapView old) {
     super.didUpdateWidget(old);
 
-    // Reasignar controller si cambió la referencia.
     if (widget.controller != old.controller) {
       old.controller?._unbind(this);
       widget.controller?._bind(this);
     }
+    if (widget.plano != old.plano) _huella = _calcularHuella(widget.plano);
+
+    if (widget.posicionUsuario != old.posicionUsuario) {
+      _moverPuntoUsuario(widget.posicionUsuario);
+    }
+
+    if (_rutaNueva(old.ruta, widget.ruta)) _animarEntradaRuta();
+
+    if (widget.recintoResaltadoId != old.recintoResaltadoId ||
+        widget.plano != old.plano) {
+      final nuevo = recintoPorId(widget.plano, widget.recintoResaltadoId);
+      if (nuevo != null) {
+        _recintoVisible = nuevo;
+        _sinAnimaciones ? _resaltado.value = 1 : _resaltado.forward(from: 0);
+      } else if (_recintoVisible != null) {
+        _sinAnimaciones ? _resaltado.value = 0 : _resaltado.reverse();
+      }
+    }
+
+    _actualizarBucles();
 
     // Modo "seguir al usuario": cuando la posición cambia y el modo
     // está activo, animar la cámara hacia la nueva posición.
@@ -174,10 +291,90 @@ class _MapViewState extends State<MapView>
     }
   }
 
+  // ─── Animaciones de contenido ─────────────────────────────────────────────
+
+  /// Una ruta se "dibuja" de nuevo solo si es otra ruta: otro destino, o
+  /// pasa por nodos que la anterior no tenía (p. ej. al cambiar a modo
+  /// accesible). El re-enrutado al caminar recorta la misma ruta y no la
+  /// vuelve a animar.
+  static bool _rutaNueva(List<Nodo> antes, List<Nodo> ahora) {
+    if (ahora.isEmpty) return false;
+    if (antes.isEmpty || antes.last.id != ahora.last.id) return true;
+    final ids = {for (final n in antes) n.id};
+    return ahora.any((n) => !ids.contains(n.id));
+  }
+
+  void _animarEntradaRuta() {
+    if (_sinAnimaciones) {
+      _entradaRuta.value = 1;
+    } else {
+      _entradaRuta.forward(from: 0);
+    }
+  }
+
+  /// Los bucles (flechas y pulso) solo corren si hay algo que animar.
+  void _actualizarBucles() {
+    void bucle(AnimationController c, bool activo) {
+      if (activo && !_sinAnimaciones) {
+        if (!c.isAnimating) c.repeat();
+      } else if (c.isAnimating) {
+        c.stop();
+      }
+    }
+
+    bucle(_flujoRuta, widget.ruta.length > 1);
+    bucle(_pulso, widget.posicionUsuario != null);
+  }
+
+  void _moverPuntoUsuario(Position? p) {
+    if (p == null) {
+      _movUsuario.stop();
+      _usuarioVisible.value = null;
+      return;
+    }
+    final destino = Offset(p.x, p.y);
+    final actual = _usuarioVisible.value;
+    if (actual == null || _sinAnimaciones) {
+      _usuarioVisible.value = destino;
+      return;
+    }
+    _usuarioDesde = actual;
+    _usuarioHasta = destino;
+    _movUsuario.forward(from: 0);
+  }
+
+  void _aplicarMovUsuario() {
+    final desde = _usuarioDesde;
+    final hasta = _usuarioHasta;
+    if (desde == null || hasta == null) return;
+    _usuarioVisible.value = Offset.lerp(
+      desde,
+      hasta,
+      Curves.easeOutCubic.transform(_movUsuario.value),
+    );
+  }
+
   void _aplicarAnimacionMatrix() {
     if (_animacionMatrix != null) {
       _viewerController.value = _animacionMatrix!.value;
     }
+  }
+
+  static Rect? _calcularHuella(PlanoRecintos plano) {
+    Rect? r;
+    void sumar(Rect b) => r = r == null ? b : r!.expandToInclude(b);
+    for (final rec in plano.recintos) {
+      if (rec.tienePoligono) sumar(rec.limites);
+    }
+    for (final poli in plano.circulacion) {
+      if (poli.isEmpty) continue;
+      var b = Rect.fromPoints(poli.first, poli.first);
+      for (final p in poli) {
+        b = b.expandToInclude(Rect.fromPoints(p, p));
+      }
+      sumar(b);
+    }
+    return r;
   }
 
   // ─── Operaciones de cámara (llamadas desde MapViewController) ──────────────
@@ -223,15 +420,75 @@ class _MapViewState extends State<MapView>
     );
   }
 
-  /// Encuadra para mostrar todo el mapa.
+  /// Muestra el piso completo.
   void _encuadrarTodo({bool animado = true}) {
     _animarMatrix(Matrix4.identity(), animado: animado);
   }
 
+  /// Encuadre inicial de exploración: el edificio, acercado
+  /// [MapView.acercamientoInicial] veces sobre su centro.
+  void _encuadrarEdificio({bool animado = true}) {
+    final huella = _huella;
+    final box = _boxSize;
+    final vp = _viewportSize;
+    if (huella == null || box == null || vp == null) {
+      _encuadrarTodo(animado: animado);
+      return;
+    }
+    final pxPorM = box.width / widget.mapaSize.width;
+    final ajuste = min(
+      vp.width / (huella.width * pxPorM),
+      vp.height / (huella.height * pxPorM),
+    );
+    _moverCamaraA(
+      huella.center,
+      zoomDeseado: ajuste * widget.acercamientoInicial,
+      animado: animado,
+    );
+  }
+
+  /// Vuela hasta un rectángulo en metros (un recinto): lo deja centrado en
+  /// el área visible que queda sobre [margenInferior] px (la ficha), a un
+  /// zoom en que se lee con su contexto. No aleja si ya estaba más cerca,
+  /// salvo que el recinto no quepa.
+  void _enfocar(Rect metros, {double margenInferior = 0, bool animado = true}) {
+    final box = _boxSize;
+    final vp = _viewportSize;
+    if (box == null || vp == null || box.width <= 0) return;
+    final base = box.width / widget.mapaSize.width; // px/m con zoom 1
+    final altoUtil = max(vp.height - margenInferior, vp.height * 0.4);
+
+    final pxObjetivo = [
+      0.42 * vp.width / max(metros.width, 1),
+      0.42 * altoUtil / max(metros.height, 1),
+      _pxPorMetroEnfoque,
+    ].reduce(min);
+    final pxCabe = min(
+      0.9 * vp.width / max(metros.width, 1),
+      0.9 * altoUtil / max(metros.height, 1),
+    );
+    final pxActual = base * _zoomActual;
+    final px = min(max(pxObjetivo, pxActual), pxCabe);
+
+    final zoom = (px / base).clamp(widget.minZoom, _maxZoomEfectivo);
+    // Desplaza el centro hacia abajo en el mundo para que el recinto quede
+    // en el centro del área libre, no detrás de la ficha.
+    final desplazo = (vp.height - altoUtil) / 2 / (base * zoom);
+    _moverCamaraA(
+      metros.center.translate(0, desplazo),
+      zoomDeseado: zoom,
+      animado: animado,
+    );
+  }
+
   /// Encuadra una bounding box en coordenadas mundiales (metros).
   void _encuadrarBoundingBox(
-      double minX, double minY, double maxX, double maxY,
-      {bool animado = true}) {
+    double minX,
+    double minY,
+    double maxX,
+    double maxY, {
+    bool animado = true,
+  }) {
     final box = _boxSize;
     final viewport = _viewportSize;
     if (box == null || viewport == null) return;
@@ -244,21 +501,25 @@ class _MapViewState extends State<MapView>
     final bboxBoxW = bboxW * box.width / widget.mapaSize.width;
     final bboxBoxH = bboxH * box.height / widget.mapaSize.height;
 
-    // Escala para que la bbox quepa en el viewport (la menor de las dos).
-    // Tope de encuadre por debajo de maxZoom: una ruta corta no debe saltar
-    // a 6x (se vería un acercamiento extremo); el usuario igual puede hacer
-    // pinch hasta maxZoom manualmente.
-    final double zoomMax = min(widget.maxZoom, _zoomMaxEncuadre);
-    final escala = min(viewport.width / bboxBoxW, viewport.height / bboxBoxH)
-        .clamp(widget.minZoom, zoomMax);
+    // Escala para que la bbox quepa en el viewport (la menor de las dos),
+    // con tope: una ruta corta no debe abrir con un acercamiento extremo.
+    final pxPorM = box.width / widget.mapaSize.width;
+    final zoomMax = _pxPorMetroEnfoque / pxPorM;
+    final escala =
+        (min(viewport.width / bboxBoxW, viewport.height / bboxBoxH) * 0.85)
+            .clamp(widget.minZoom, max(zoomMax, widget.minZoom))
+            .toDouble();
 
     _moverCamaraA(centerWorld, zoomDeseado: escala, animado: animado);
   }
 
   /// Mueve la cámara para que el punto mundial dado quede centrado
   /// en el viewport, con el zoom solicitado.
-  void _moverCamaraA(Offset puntoMundo,
-      {double? zoomDeseado, bool animado = true}) {
+  void _moverCamaraA(
+    Offset puntoMundo, {
+    double? zoomDeseado,
+    bool animado = true,
+  }) {
     final box = _boxSize;
     final viewport = _viewportSize;
     if (box == null || viewport == null) return;
@@ -274,10 +535,7 @@ class _MapViewState extends State<MapView>
     // Mundo (metros) → pixel dentro de la ESCENA del InteractiveViewer.
     // El rectángulo del mapa (AspectRatio) está CENTRADO dentro del viewport
     // (Center), así que su origen no coincide con el de la escena: hay que
-    // sumar el offset de centrado `(viewport - box) / 2`. Sin esto, el
-    // encuadre desplazaba el contenido por `offset * escala` y lo mandaba
-    // fuera de pantalla cuando el aspect del mapa difiere del viewport
-    // (causa del "mapa en blanco" en la pantalla de navegación).
+    // sumar el offset de centrado `(viewport - box) / 2`.
     final offsetX = (viewport.width - box.width) / 2;
     final offsetY = (viewport.height - box.height) / 2;
     final puntoEscena = Offset(
@@ -285,12 +543,13 @@ class _MapViewState extends State<MapView>
       puntoMundo.dy * box.height / widget.mapaSize.height + offsetY,
     );
 
-    final escala = (zoomDeseado ?? _zoomActual)
-        .clamp(widget.minZoom, _maxZoomEfectivo);
+    final escala = (zoomDeseado ?? _zoomActual).clamp(
+      widget.minZoom,
+      _maxZoomEfectivo,
+    );
 
     // Matrix = translate(viewportCenter) * scale * translate(-puntoEscena):
     // el punto de la escena queda exactamente en el centro del viewport.
-    // Usamos translateByDouble/scaleByDouble (las versiones no-deprecadas).
     final matrix = Matrix4.identity()
       ..translateByDouble(viewport.width / 2, viewport.height / 2, 0, 1)
       ..scaleByDouble(escala, escala, escala, 1)
@@ -307,56 +566,51 @@ class _MapViewState extends State<MapView>
 
   static const double _pxPorMetroMinimo = 30;
 
+  /// Acercamiento al que llegan los encuadres automáticos (ruta, recinto):
+  /// ~33 m de ancho en un teléfono. El pinch manual llega más lejos.
+  static const double _pxPorMetroEnfoque = 12;
+
   /// Zoom actual leído del Matrix4 del InteractiveViewer.
   ///
   /// Asume escala uniforme y sin rotación (valido en este widget porque
   /// no exponemos rotación en la API).
-  double get _zoomActual {
-    final m = _viewerController.value;
-    return m.getMaxScaleOnAxis();
-  }
+  double get _zoomActual => _viewerController.value.getMaxScaleOnAxis();
 
   void _animarMatrix(Matrix4 destino, {bool animado = true}) {
-    if (!animado) {
+    if (!animado || _sinAnimaciones) {
+      _camara.stop();
       _viewerController.value = destino;
       return;
     }
     _animacionMatrix = Matrix4Tween(
       begin: _viewerController.value,
       end: destino,
-    ).animate(CurvedAnimation(
-        parent: _animController, curve: Curves.easeOutCubic));
-    _animController.forward(from: 0);
+    ).animate(CurvedAnimation(parent: _camara, curve: Curves.easeInOutCubic));
+    _camara.forward(from: 0);
   }
 
   // ─── Gestos ────────────────────────────────────────────────────────────────
 
-  /// Cuando el usuario empieza un pan/zoom manualmente, si estábamos
-  /// en modo seguir al usuario, lo desactivamos (UX estilo Google Maps).
+  /// Cuando el usuario empieza un pan/zoom manualmente se cancela cualquier
+  /// vuelo de cámara y, si estábamos siguiendo al usuario, se deja de
+  /// seguir (UX estilo Google Maps).
   void _onInicioGestoUsuario() {
+    _camara.stop();
     final c = widget.controller;
     if (c != null && c.siguiendoUsuario) {
       c._setSiguiendoUsuario(false);
     }
   }
 
-  void _onTap(TapDownDetails d) {
-    final pos = _screenToMundo(d.localPosition);
-    if (pos != null) widget.onTapMundo!(pos);
-  }
-
-  void _onPan(DragUpdateDetails d) {
-    final pos = _screenToMundo(d.localPosition);
+  void _notificarToque(Offset local) {
+    final pos = _screenToMundo(local);
     if (pos != null) widget.onTapMundo!(pos);
   }
 
   /// Convierte un punto en coordenadas del box (donde se dibuja el
   /// mapa, antes de la transformación del InteractiveViewer) a metros.
-  /// Usado por el callback `onTapMundo`.
-  ///
-  /// En modo simulación el InteractiveViewer está desactivado, por lo
-  /// que la transformación es la identidad y las coordenadas del
-  /// GestureDetector coinciden con las del box.
+  /// El GestureDetector vive dentro del hijo del InteractiveViewer, así que
+  /// `localPosition` ya viene en coordenadas del box sea cual sea el zoom.
   Offset? _screenToMundo(Offset screenPos) {
     final box = _boxSize;
     if (box == null) return null;
@@ -368,12 +622,6 @@ class _MapViewState extends State<MapView>
     );
   }
 
-  /// Asegura que el mapa se vea COMPLETO (transform identidad) la primera vez
-  /// que el layout entrega un tamaño válido. Es el mismo estado de la pantalla
-  /// de exploración, que siempre se ve bien. Antes esto encuadraba a la ruta,
-  /// y ese encuadre dejaba el mapa fuera de pantalla ("en blanco") en la
-  /// pantalla de navegación. El usuario puede acercarse con pinch o con el
-  /// botón de ubicación.
   void _quizasEncuadreInicial() {
     if (_encuadreInicialHecho) return;
     final box = _boxSize;
@@ -384,7 +632,12 @@ class _MapViewState extends State<MapView>
     }
     _encuadreInicialHecho = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _encuadrarTodo(animado: false);
+      if (!mounted) return;
+      if (widget.encuadrarRutaAlInicio && widget.ruta.isNotEmpty) {
+        _encuadrarRuta(animado: false);
+      } else {
+        _encuadrarEdificio(animado: false);
+      }
     });
   }
 
@@ -392,124 +645,184 @@ class _MapViewState extends State<MapView>
 
   @override
   Widget build(BuildContext context) {
+    final paleta = MapaPaleta.of(context);
     return LayoutBuilder(
       builder: (context, viewportConstraints) {
-        // Capturamos viewport size en cada rebuild — necesario para que
-        // las animaciones de cámara funcionen tras un resize.
         final nuevoViewport = Size(
-            viewportConstraints.maxWidth, viewportConstraints.maxHeight);
-        // Si el viewport cambió de forma notable (rotación de pantalla u
-        // otro resize), volver a mostrar el mapa completo tras el frame. Sin
-        // esto la cámara conservaba el transform de la orientación anterior y
-        // el mapa quedaba descuadrado al rotar.
-        final cambioViewport = _viewportSize != null &&
+          viewportConstraints.maxWidth,
+          viewportConstraints.maxHeight,
+        );
+        // Si el viewport cambió de forma notable (rotación u otro resize),
+        // reencuadrar tras el frame: si no, la cámara conservaba el
+        // transform de la orientación anterior y el mapa quedaba descuadrado.
+        final cambioViewport =
+            _viewportSize != null &&
             _encuadreInicialHecho &&
             ((_viewportSize!.width - nuevoViewport.width).abs() > 1 ||
                 (_viewportSize!.height - nuevoViewport.height).abs() > 1);
         _viewportSize = nuevoViewport;
         if (cambioViewport) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _encuadrarTodo(animado: false);
+            if (mounted) _encuadrarEdificio(animado: false);
           });
         }
 
         // El AspectRatio garantiza que SVG y CustomPaint compartan el
-        // mismo rectángulo. Sin esto, BoxFit.contain del SVG creaba
-        // letterboxing que el painter no compensaba, y los dots
-        // aparecían fuera del SVG visible.
+        // mismo rectángulo.
         final mapaAspect = widget.mapaSize.width / widget.mapaSize.height;
-        // Ancho del rectángulo del mapa (AspectRatio centrado en el viewport)
-        // para fijar el zoom máximo antes de que el LayoutBuilder interno mida.
-        final anchoBox =
-            min(nuevoViewport.width, nuevoViewport.height * mapaAspect);
+        final anchoBox = min(
+          nuevoViewport.width,
+          nuevoViewport.height * mapaAspect,
+        );
         final maxScale = _maxZoomEfectivo = anchoBox > 0
-            ? max(widget.maxZoom,
-                _pxPorMetroMinimo / (anchoBox / widget.mapaSize.width))
+            ? max(
+                widget.maxZoom,
+                _pxPorMetroMinimo / (anchoBox / widget.mapaSize.width),
+              )
             : widget.maxZoom;
+        final altoBox = anchoBox / mapaAspect;
 
-        return InteractiveViewer(
-          transformationController: _viewerController,
-          panEnabled: widget.panZoomHabilitado,
-          scaleEnabled: widget.panZoomHabilitado,
-          minScale: widget.minZoom,
-          maxScale: maxScale,
-          boundaryMargin: const EdgeInsets.all(80),
-          onInteractionStart: (_) => _onInicioGestoUsuario(),
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: mapaAspect,
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  _boxSize = Size(
-                      boxConstraints.maxWidth, boxConstraints.maxHeight);
-                  _quizasEncuadreInicial();
-                  return _buildMapaInterno(_boxSize!);
-                },
+        return ColoredBox(
+          color: paleta.fondo,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(
+                painter: _ReticulaPainter(
+                  camara: _viewerController,
+                  color: paleta.reticula,
+                  // 2 m en píxeles de la escena, y origen del plano en ella.
+                  pasoEscena: 2 * anchoBox / widget.mapaSize.width,
+                  origenEscena: Offset(
+                    (nuevoViewport.width - anchoBox) / 2,
+                    (nuevoViewport.height - altoBox) / 2,
+                  ),
+                ),
               ),
-            ),
+              InteractiveViewer(
+                transformationController: _viewerController,
+                panEnabled: widget.panZoomHabilitado && !widget.estatico,
+                scaleEnabled: widget.panZoomHabilitado && !widget.estatico,
+                minScale: widget.minZoom,
+                maxScale: maxScale,
+                boundaryMargin: const EdgeInsets.all(120),
+                onInteractionStart: (_) => _onInicioGestoUsuario(),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: mapaAspect,
+                    child: LayoutBuilder(
+                      builder: (context, boxConstraints) {
+                        _boxSize = Size(
+                          boxConstraints.maxWidth,
+                          boxConstraints.maxHeight,
+                        );
+                        _quizasEncuadreInicial();
+                        return _buildMapaInterno(_boxSize!, paleta);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
     );
   }
 
-  /// Construye el contenido del rectángulo del mapa (SVG + ruta + dot +
-  /// target indicator). El [GestureDetector] de drag-to-position vive
-  /// adentro de este método, así que solo captura taps **dentro del
-  /// AspectRatio**. Esto evita el bug previo donde un tap en la zona
-  /// letterboxed (fuera del mapa) se convertía en coords clampeadas a
-  /// los bordes del piso. Además, `localPosition` del gesto ya viene en
-  /// coords del box, lo que simplifica la conversión a metros.
-  Widget _buildMapaInterno(Size box) {
+  /// Construye el contenido del rectángulo del mapa. El [GestureDetector]
+  /// vive dentro del AspectRatio, así que solo captura toques **dentro del
+  /// plano** y `localPosition` ya viene en coordenadas del box.
+  Widget _buildMapaInterno(Size box, MapaPaleta paleta) {
     final conRecintos = !widget.plano.estaVacio;
-    final coloresRecintos = conRecintos ? ColoresRecintos.of(context) : null;
     Widget contenido = Stack(
       fit: StackFit.expand,
       children: [
-        // Orden de capas: rellenos de recintos → muros (SVG) → etiquetas →
-        // ruta y punto azul. Así los muros quedan encima de los rellenos y
-        // las etiquetas nunca quedan tapadas por un muro.
         if (conRecintos)
-          CustomPaint(
-            painter: RecintosFondoPainter(
-              plano: widget.plano,
-              mapaSize: widget.mapaSize,
-              colores: coloresRecintos!,
-              resaltadoId: widget.recintoResaltadoId,
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: PlanoBasePainter(
+                plano: widget.plano,
+                mapaSize: widget.mapaSize,
+                paleta: paleta,
+              ),
+              size: box,
             ),
-            size: box,
           ),
         if (widget.svgAsset != null)
-          SvgPicture.asset(
-            widget.svgAsset!,
-            fit: BoxFit.fill,
-            // Los SVG generados del plano dibujan en `currentColor`
-            // para seguir el tema (claro/oscuro); los demás SVG traen colores
-            // fijos y lo ignoran.
-            theme: SvgTheme(
-                currentColor: coloresRecintos?.muros ?? context.colors.fgMuted),
+          RepaintBoundary(
+            child: SvgPicture.asset(
+              widget.svgAsset!,
+              fit: BoxFit.fill,
+              // Los SVG del plano dibujan en `currentColor` para
+              // seguir el tema; los demás traen colores fijos y lo ignoran.
+              theme: SvgTheme(currentColor: paleta.muros),
+            ),
+          ),
+        if (conRecintos)
+          CustomPaint(
+            painter: RecintoResaltadoPainter(
+              recinto: _recintoVisible,
+              mapaSize: widget.mapaSize,
+              paleta: paleta,
+              aparicion: _resaltado,
+              zoom: _zoom,
+            ),
+            size: box,
           ),
         if (conRecintos)
           CustomPaint(
             painter: RecintosEtiquetasPainter(
               plano: widget.plano,
               mapaSize: widget.mapaSize,
-              colores: coloresRecintos!,
+              paleta: paleta,
               zoom: _zoom,
               cache: _etiquetasCache,
               resaltadoId: widget.recintoResaltadoId,
             ),
             size: box,
           ),
+        if (widget.traza.length > 1)
+          CustomPaint(
+            painter: TrazaPainter(
+              traza: widget.traza,
+              mapaSize: widget.mapaSize,
+              zoom: _zoom,
+            ),
+            size: box,
+          ),
+        if (widget.pois.isNotEmpty)
+          CustomPaint(
+            painter: PoisPainter(
+              pois: widget.pois,
+              resaltadoId: widget.poiResaltadoId,
+              mapaSize: widget.mapaSize,
+              paleta: paleta,
+              zoom: _zoom,
+              cache: _etiquetasCache,
+            ),
+            size: box,
+          ),
+        if (widget.ruta.isNotEmpty)
+          CustomPaint(
+            painter: RutaPainter(
+              ruta: widget.ruta,
+              usuario: _usuarioVisible,
+              mapaSize: widget.mapaSize,
+              paleta: paleta,
+              zoom: _zoom,
+              entrada: _entradaRuta,
+              flujo: _flujoRuta,
+            ),
+            size: box,
+          ),
         CustomPaint(
-          painter: MapaPainter.fromContext(
-            context,
-            ruta: widget.ruta,
+          painter: UsuarioPainter(
+            posicion: _usuarioVisible,
             mapaSize: widget.mapaSize,
-            posicionUsuario: widget.posicionUsuario,
-            pois: widget.pois,
-            poiResaltadoId: widget.poiResaltadoId,
-            traza: widget.traza,
+            paleta: paleta,
+            zoom: _zoom,
+            pulso: _pulso,
           ),
           size: box,
         ),
@@ -518,13 +831,22 @@ class _MapViewState extends State<MapView>
       ],
     );
 
-    if (widget.onTapMundo != null) {
-      contenido = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _onTap,
-        onPanUpdate: _onPan,
-        child: contenido,
-      );
+    if (widget.onTapMundo != null && !widget.estatico) {
+      contenido = widget.panZoomHabilitado
+          // Con pan/zoom, solo un toque limpio selecciona: el recognizer de
+          // tap pierde contra el de escala en cuanto el dedo se arrastra.
+          ? GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => _notificarToque(d.localPosition),
+              child: contenido,
+            )
+          // Modo simulación: tocar o arrastrar coloca la posición virtual.
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => _notificarToque(d.localPosition),
+              onPanUpdate: (d) => _notificarToque(d.localPosition),
+              child: contenido,
+            );
     }
 
     return contenido;
@@ -533,11 +855,7 @@ class _MapViewState extends State<MapView>
   Widget _buildTargetIndicator(Size box, Position target) {
     final px = target.x * box.width / widget.mapaSize.width;
     final py = target.y * box.height / widget.mapaSize.height;
-    // Color del tema (respeta modo oscuro). Antes Colors.red.shade400 hardcoded.
-    final color = Theme.of(context)
-            .extension<AppColors>()
-            ?.danger ??
-        Colors.red.shade400;
+    final color = context.colors.danger;
     return Positioned(
       left: px - 12,
       top: py - 12,
@@ -551,12 +869,63 @@ class _MapViewState extends State<MapView>
   }
 
   /// Padding alrededor de la ruta al encuadrarla, en metros.
-  static const double _paddingMetros = 1.5;
+  static const double _paddingMetros = 3;
+}
 
-  /// Zoom máximo al que llega el encuadre automático de la ruta. Más bajo
-  /// que `maxZoom` (el tope del pinch manual) para que una ruta corta no
-  /// abra con un acercamiento extremo.
-  static const double _zoomMaxEncuadre = 2.5;
+/// Retícula de puntos del fondo, pintada en coordenadas de PANTALLA para
+/// cubrir todo el viewport (también fuera del plano) y moverse con la
+/// cámara. Si los puntos quedan muy juntos, se ralea al doble de paso.
+class _ReticulaPainter extends CustomPainter {
+  final TransformationController camara;
+  final Color color;
+  final double pasoEscena;
+  final Offset origenEscena;
+
+  _ReticulaPainter({
+    required this.camara,
+    required this.color,
+    required this.pasoEscena,
+    required this.origenEscena,
+  }) : super(repaint: camara);
+
+  static const double _pasoMinimoPx = 14;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (pasoEscena <= 0) return;
+    final m = camara.value;
+    final escala = m.getMaxScaleOnAxis();
+    final t = m.getTranslation();
+    var paso = pasoEscena * escala;
+    while (paso < _pasoMinimoPx) {
+      paso *= 2;
+    }
+    final origen = Offset(
+      origenEscena.dx * escala + t.x,
+      origenEscena.dy * escala + t.y,
+    );
+    final x0 = origen.dx - (origen.dx / paso).floor() * paso;
+    final y0 = origen.dy - (origen.dy / paso).floor() * paso;
+    final puntos = <Offset>[
+      for (double x = x0; x < size.width; x += paso)
+        for (double y = y0; y < size.height; y += paso) Offset(x, y),
+    ];
+    canvas.drawPoints(
+      PointMode.points,
+      puntos,
+      Paint()
+        ..color = color
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ReticulaPainter old) =>
+      old.camara != camara ||
+      old.color != color ||
+      old.pasoEscena != pasoEscena ||
+      old.origenEscena != origenEscena;
 }
 
 /// Cruz roja para indicar la posición virtual en modo simulación.
@@ -583,8 +952,8 @@ class _TargetCruzPainter extends CustomPainter {
 /// Controlador imperativo del [MapView].
 ///
 /// Permite que la pantalla padre dispare acciones (recentrar, encuadrar,
-/// activar modo seguir) y observe estado (zoom actual, si está siguiendo
-/// al usuario) sin acoplarse al internal state del widget.
+/// enfocar un recinto, activar modo seguir) y observe estado (zoom actual,
+/// si está siguiendo al usuario) sin acoplarse al estado interno del widget.
 ///
 /// Uso:
 /// ```dart
@@ -620,10 +989,20 @@ class MapViewController extends ChangeNotifier {
     _state?._encuadrarRuta(animado: animado);
   }
 
-  /// Vuelve a la vista por defecto (identidad). Útil para "ver todo
-  /// el mapa" sin filtrar por ruta.
+  /// Muestra el piso completo.
   void encuadrarTodo({bool animado = true}) {
     _state?._encuadrarTodo(animado: animado);
+  }
+
+  /// Vuelve a la vista inicial de exploración (el edificio acercado).
+  void encuadrarEdificio({bool animado = true}) {
+    _state?._encuadrarEdificio(animado: animado);
+  }
+
+  /// Vuela hasta un rectángulo en metros (p. ej. `recinto.limites`),
+  /// dejándolo centrado sobre los [margenInferior] px que tapa una ficha.
+  void enfocar(Rect metros, {double margenInferior = 0, bool animado = true}) {
+    _state?._enfocar(metros, margenInferior: margenInferior, animado: animado);
   }
 
   /// Activa el modo seguir al usuario. La cámara se moverá
@@ -653,8 +1032,8 @@ class MapViewController extends ChangeNotifier {
   }
 
   void _unbind(_MapViewState state) {
-    // Solo limpiar si el state coincide (evitar race conditions con
-    // hot reload o cambio de widget).
+    // Solo limpiar si el state coincide (evitar carreras con hot reload o
+    // cambio de widget).
     if (_state == state) _state = null;
   }
 }

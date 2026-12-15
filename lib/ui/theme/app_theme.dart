@@ -81,29 +81,33 @@ class AppColors extends ThemeExtension<AppColors> {
     corridorFill: Color(0xFFF6F7FB),
   );
 
+  // Oscuro (revisado el 2026-12-15): neutros menos saturados (grafito
+  // azulado en vez de azul marino) y un azul de marca más profundo, para
+  // que el texto blanco sobre botones y píldoras tenga contraste (con
+  // #7AA0F5 quedaba en 2,6:1; con #4F7DEB queda en 3,8:1).
   static const dark = AppColors(
-    brand: Color(0xFF7AA0F5),
-    brandSoft: Color(0x1F7AA0F5),
-    bg: Color(0xFF0B1024),
-    bgSoft: Color(0xFF131A33),
-    bgMuted: Color(0xFF0E1428),
-    surface: Color(0xFF161E3B),
-    surfaceElevated: Color(0xFF1C2547),
-    line: Color(0xFF28315A),
-    lineStrong: Color(0xFF3A4576),
-    fg: Color(0xFFECF0FA),
-    fgMuted: Color(0xFFA8B2CF),
-    fgSoft: Color(0xFF6F7B9C),
-    fgDisabled: Color(0xFF4A5478),
-    route: Color(0xFF7AA0F5),
+    brand: Color(0xFF4F7DEB),
+    brandSoft: Color(0x2E4F7DEB),
+    bg: Color(0xFF0D1220),
+    bgSoft: Color(0xFF151B2C),
+    bgMuted: Color(0xFF0F1424),
+    surface: Color(0xFF161C2E),
+    surfaceElevated: Color(0xFF1D2438),
+    line: Color(0xFF2A3247),
+    lineStrong: Color(0xFF3A4560),
+    fg: Color(0xFFE8ECF4),
+    fgMuted: Color(0xFFA3ABBE),
+    fgSoft: Color(0xFF8691AE),
+    fgDisabled: Color(0xFF4E5670),
+    route: Color(0xFF8FB1FF),
     destination: Color(0xFFFF6B57),
     accessible: Color(0xFF34C77B),
     danger: Color(0xFFFF6B57),
     dangerBg: Color(0x2EFF6B57),
     success: Color(0xFF34C77B),
     successBg: Color(0x2134C77B),
-    floorFill: Color(0xFF1F2A4C),
-    corridorFill: Color(0xFF131B36),
+    floorFill: Color(0xFF1C2236),
+    corridorFill: Color(0xFF1C2236),
   );
 
   @override

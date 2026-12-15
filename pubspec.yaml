@@ -25,7 +25,8 @@ dependencies:
   # una licencia no abierta con ping de telemetría al compilar (ADR-0009).
   flutter_blue_plus: 1.36.8
   permission_handler: 12.0.1
-  flutter_tts: 4.2.5
+  # Texto a voz: canal nativo propio (TtsChannel.kt / AppDelegate.swift), sin
+  # plugin. flutter_tts se quitó el 2026-12-15: bloqueaba el Kotlin integrado de AGP 9.
   # dchs_flutter_beacon: fork mantenido de flutter_beacon (Eyro Labs).
   # Usa Core Location en iOS (Apple bloquea iBeacons en Core Bluetooth,
   # así que flutter_blue_plus no los ve en iPhone) y AltBeacon en
@@ -56,5 +57,6 @@ flutter:
     # referencia por su campo `recintos_json`.
     - assets/data/recintos/
     - assets/maps/
+    - assets/images/   # Logo de la UTP (pantalla de inicio)
     # - assets/models/   # vacía (era para modelos de AR, desactivada).
     #   Una carpeta de assets vacía declarada aquí puede romper el bundle.

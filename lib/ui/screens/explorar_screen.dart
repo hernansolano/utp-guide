@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../data/repositories/grafo_repository.dart';
 import '../../data/repositories/recinto_repository.dart';
 import '../../models/nodo.dart';
@@ -16,20 +18,18 @@ import '../../services/traza_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/map_view.dart';
-import '../widgets/mapa_painter.dart';
+import '../theme/mapa_paleta.dart';
 
 /// Pantalla de exploración libre del mapa.
 ///
 /// A diferencia de [MapaScreen] (que requiere un destino fijo y muestra
 /// la ruta), esta pantalla permite al usuario:
 /// - Ver el mapa del piso con pan/zoom libre.
-/// - Ver todos los POIs (salones, baños, oficinas, etc.) como dots
-///   coloreados sobre el SVG.
-/// - Tocar cerca de un POI para que se resalte y aparezca un panel con
-///   su info + botón "Ir aquí" que navega a `/mapa` con ese destino.
-/// - Si el piso tiene plano de recintos, tocar dentro de un salón, oficina
-///   o baño lo resalta y muestra su ficha; "Ir aquí" aparece cuando el
-///   recinto está enlazado a un nodo del grafo.
+/// - Ver los puntos de interés sin recinto propio (entradas, bebederos…)
+///   como distintivos con ícono.
+/// - Tocar un recinto (salón, oficina, baño…) o un punto de interés: la
+///   cámara vuela hasta él, se resalta y aparece su ficha con "Ir aquí"
+///   (si el grafo lo enlaza a un nodo), que navega a `/mapa`.
 ///
 /// El BottomNav `Mapa` apunta a esta pantalla (antes apuntaba a
 /// `/search`, lo cual no permitía exploración visual).
@@ -65,13 +65,17 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
 
   /// Tipos de nodo que NO mostramos como POI navegable. `interseccion`
   /// y `marcadorAr` son auxiliares del grafo, no destinos reales.
-  static const _tiposOcultos = {
-    TipoNodo.interseccion,
-    TipoNodo.marcadorAr,
-  };
+  static const _tiposOcultos = {TipoNodo.interseccion, TipoNodo.marcadorAr};
 
   Size? _mapaSize;
   String? _svgPath;
+
+  /// Todos los nodos del grafo (para resolver el nodo de un recinto).
+  List<Nodo> _nodos = const [];
+
+  /// Nodos que se dibujan como punto de interés: los que no tienen un
+  /// recinto propio en el plano (la puerta de un salón no se dibuja: se
+  /// toca el salón).
   List<Nodo> _pois = const [];
   PlanoRecintos _plano = PlanoRecintos.vacio;
   String? _error;
@@ -79,6 +83,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
 
   Nodo? _poiSeleccionado;
   Recinto? _recintoSeleccionado;
+  bool _leyendaVisible = false;
   BleEstado _bleEstado = BleEstado.inactivo;
   bool _avisoBlePendiente = false;
 
@@ -110,12 +115,19 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
       final dims = await widget.grafoRepository.obtenerDimensionesMapa();
       final svg = await widget.grafoRepository.obtenerMapaSvgPath();
       final nodos = await widget.grafoRepository.obtenerNodos();
-      final pois = nodos.where((n) => !_tiposOcultos.contains(n.tipo)).toList();
       final plano = await widget.recintoRepository.obtenerPlano();
+      final pois = nodos
+          .where(
+            (n) =>
+                !_tiposOcultos.contains(n.tipo) &&
+                plano.recintoDeNodo(n.id) == null,
+          )
+          .toList();
       if (!mounted) return;
       setState(() {
         _mapaSize = Size(dims.anchoMetros, dims.altoMetros);
         _svgPath = svg;
+        _nodos = nodos;
         _pois = pois;
         _plano = plano;
         _cargando = false;
@@ -142,8 +154,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     _posSub = widget.positioningService.posicionStream.listen((pos) {
       if (!mounted) return;
       _posicionUsuarioNotifier.value = pos;
-      _beaconsActivosNotifier.value =
-          widget.positioningService.beaconsActivos;
+      _beaconsActivosNotifier.value = widget.positioningService.beaconsActivos;
     });
     _bleEstado = widget.positioningService.estadoBleActual;
     widget.positioningService.iniciar();
@@ -179,19 +190,34 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
         mejor = poi;
       }
     }
-    final poi =
-        (mejor != null && mejorDist <= _toleranciaTapMetros) ? mejor : null;
+    final poi = (mejor != null && mejorDist <= _toleranciaTapMetros)
+        ? mejor
+        : null;
+    final recinto = poi == null ? _plano.recintoEn(metros) : null;
     setState(() {
       _poiSeleccionado = poi;
-      _recintoSeleccionado = poi == null ? _plano.recintoEn(metros) : null;
+      _recintoSeleccionado = recinto;
     });
+    // La cámara vuela hasta lo tocado y lo deja sobre la ficha.
+    final foco =
+        recinto?.limites ??
+        (poi != null
+            ? Rect.fromCenter(center: Offset(poi.x, poi.y), width: 8, height: 8)
+            : null);
+    if (foco != null) {
+      _mapController.enfocar(foco, margenInferior: _altoFicha);
+    }
   }
+
+  /// Alto aproximado que tapa la ficha inferior (para centrar lo enfocado
+  /// en el área visible).
+  static const double _altoFicha = 190;
 
   /// Nodo del grafo al que lleva el recinto, si el grafo lo enlaza.
   Nodo? _nodoDeRecinto(Recinto r) {
     final id = r.nodoId;
     if (id == null) return null;
-    for (final n in _pois) {
+    for (final n in _nodos) {
       if (n.id == id) return n;
     }
     return null;
@@ -201,10 +227,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     final perfil = widget.accesibleSoloRutasNotifier.value
         ? PerfilMovilidad.accesible
         : PerfilMovilidad.estandar;
-    context.push('/mapa', extra: {
-      'destinoId': poi.id,
-      'perfil': perfil.name,
-    });
+    context.push('/mapa', extra: {'destinoId': poi.id, 'perfil': perfil.name});
   }
 
   /// Distancia euclidiana entre la posición BLE actual y el POI, en m.
@@ -242,10 +265,10 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
         content: Text(
           esPermisos
               ? 'UTP-Guide necesita acceso a Bluetooth para calcular tu '
-                  'posición dentro del edificio. Toca "Reintentar" o '
-                  'actívalos en Ajustes del sistema.'
+                    'posición dentro del edificio. Toca "Reintentar" o '
+                    'actívalos en Ajustes del sistema.'
               : 'El Bluetooth está apagado. Actívalo desde el panel de '
-                  'control rápido para ver tu posición en el mapa.',
+                    'control rápido para ver tu posición en el mapa.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             color: colors.fgMuted,
@@ -257,14 +280,16 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
             TextButton(
               onPressed: () async {
                 Navigator.of(context).pop();
-                final ok =
-                    await widget.positioningService.reintentarPermisosBle();
+                final ok = await widget.positioningService
+                    .reintentarPermisosBle();
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(ok
-                        ? 'Permisos OK · escaneando'
-                        : 'Permisos siguen denegados'),
+                    content: Text(
+                      ok
+                          ? 'Permisos OK · escaneando'
+                          : 'Permisos siguen denegados',
+                    ),
                     duration: const Duration(seconds: 3),
                   ),
                 );
@@ -310,8 +335,9 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _mostrarDialogoBleSiAplica());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _mostrarDialogoBleSiAplica(),
+    );
 
     if (_cargando) {
       return Scaffold(
@@ -366,6 +392,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                           controller: _mapController,
                           plano: _plano,
                           recintoResaltadoId: recintoResaltado?.id,
+                          acercamientoInicial: 1.8,
                         ),
                       );
                     },
@@ -380,56 +407,116 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                   child: _buildHeaderPill(context, colors),
                 ),
 
-                // Botón ubicación lateral.
+                // Controles laterales: ubicación, piso completo y leyenda.
                 Positioned(
                   right: 20,
                   top: MediaQuery.of(context).padding.top + 80,
-                  child: _sideButton(
-                    context,
-                    colors,
-                    _mapController.siguiendoUsuario
-                        ? Icons.gps_fixed_rounded
-                        : Icons.gps_not_fixed_rounded,
-                    _onTapBotonUbicacion,
-                    activo: _mapController.siguiendoUsuario,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _sideButton(
+                        context,
+                        colors,
+                        _mapController.siguiendoUsuario
+                            ? Icons.gps_fixed_rounded
+                            : Icons.gps_not_fixed_rounded,
+                        _onTapBotonUbicacion,
+                        activo: _mapController.siguiendoUsuario,
+                        tooltip: 'Mi ubicación',
+                      ),
+                      const SizedBox(height: 10),
+                      _sideButton(
+                        context,
+                        colors,
+                        Icons.zoom_out_map_rounded,
+                        () => _mapController.encuadrarTodo(),
+                        tooltip: 'Ver el piso completo',
+                      ),
+                      const SizedBox(height: 10),
+                      _sideButton(
+                        context,
+                        colors,
+                        Icons.layers_outlined,
+                        () =>
+                            setState(() => _leyendaVisible = !_leyendaVisible),
+                        activo: _leyendaVisible,
+                        tooltip: 'Leyenda',
+                      ),
+                      const SizedBox(height: 10),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, anim) => FadeTransition(
+                          opacity: anim,
+                          child: ScaleTransition(
+                            scale: Tween(begin: 0.96, end: 1.0).animate(anim),
+                            alignment: Alignment.topRight,
+                            child: child,
+                          ),
+                        ),
+                        child: _leyendaVisible
+                            ? _buildLeyenda(context, colors)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
                   ),
                 ),
 
-                // Leyenda compacta de colores (esquina superior derecha).
-                Positioned(
-                  right: 20,
-                  top: MediaQuery.of(context).padding.top + 140,
-                  child: _buildLeyenda(context, colors),
-                ),
-
-                // Chip BLE inferior-izquierda.
+                // Chip BLE inferior-izquierda (se oculta bajo la ficha).
                 Positioned(
                   left: 16,
-                  bottom: hayFicha ? 200 : 16,
-                  child: ListenableBuilder(
-                    listenable: Listenable.merge(
-                        [_posicionUsuarioNotifier, _beaconsActivosNotifier]),
-                    builder: (_, _) => _buildBleChip(colors),
+                  bottom: 16,
+                  child: AnimatedOpacity(
+                    opacity: hayFicha ? 0 : 1,
+                    duration: const Duration(milliseconds: 180),
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([
+                        _posicionUsuarioNotifier,
+                        _beaconsActivosNotifier,
+                      ]),
+                      builder: (_, _) => _buildBleChip(colors),
+                    ),
                   ),
                 ),
 
-                // Panel del POI seleccionado.
-                if (poiSel != null)
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 16,
-                    child: _buildPoiCard(context, colors, poiSel),
+                // Ficha del punto o recinto tocado: entra deslizándose.
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 16,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    reverseDuration: const Duration(milliseconds: 160),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0, 0.12),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: poiSel != null
+                        ? KeyedSubtree(
+                            key: ValueKey('poi-${poiSel.id}'),
+                            child: _buildPoiCard(context, colors, poiSel),
+                          )
+                        : recintoSel != null
+                        ? KeyedSubtree(
+                            key: ValueKey('recinto-${recintoSel.id}'),
+                            child: _buildRecintoCard(
+                              context,
+                              colors,
+                              recintoSel,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
-
-                // Ficha del recinto tocado (plano).
-                if (recintoSel != null)
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 16,
-                    child: _buildRecintoCard(context, colors, recintoSel),
-                  ),
+                ),
               ],
             ),
           ),
@@ -454,8 +541,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
         color: colors.surfaceElevated.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(999),
         boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08), blurRadius: 8),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 8),
         ],
       ),
       child: Row(
@@ -469,8 +555,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                 color: colors.bgSoft,
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.arrow_back_rounded,
-                  color: colors.fg, size: 20),
+              child: Icon(Icons.arrow_back_rounded, color: colors.fg, size: 20),
             ),
           ),
           const SizedBox(width: 10),
@@ -488,7 +573,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                   ),
                 ),
                 Text(
-                  'Toca un punto para verlo',
+                  'Toca un lugar para verlo',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -507,8 +592,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                 color: colors.bgSoft,
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.search_rounded,
-                  color: colors.fg, size: 20),
+              child: Icon(Icons.search_rounded, color: colors.fg, size: 20),
             ),
           ),
           const SizedBox(width: 4),
@@ -517,56 +601,73 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     );
   }
 
-  /// Leyenda mínima con los 4 tipos más comunes. Compacta para no
-  /// estorbar la vista.
+  /// Leyenda compacta: rellenos de los recintos y símbolos del mapa. Se
+  /// abre desde el botón de capas para no tapar el plano.
   Widget _buildLeyenda(BuildContext context, AppColors colors) {
-    final entradas = <(TipoNodo, String)>[
-      (TipoNodo.salon, 'Salón'),
-      (TipoNodo.bano, 'Baño'),
-      (TipoNodo.oficina, 'Oficina'),
-      (TipoNodo.entrada, 'Salida'),
-    ];
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    final paleta = MapaPaleta.of(context);
+    Widget fila(Widget muestra, String texto) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(width: 18, height: 18, child: Center(child: muestra)),
+          const SizedBox(width: 8),
+          Text(
+            texto,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: colors.fg,
+            ),
+          ),
+        ],
+      ),
+    );
+    Widget relleno(Color c) => Container(
+      width: 16,
+      height: 12,
       decoration: BoxDecoration(
-        color: colors.surfaceElevated.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(12),
+        color: c,
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: paleta.muros.withValues(alpha: 0.6)),
+      ),
+    );
+    Widget simbolo(TipoNodo t) => Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        color: paleta.superficieIcono,
+        shape: BoxShape.circle,
+        border: Border.all(color: paleta.tintaDe(t), width: 1.3),
+      ),
+      child: Icon(MapaPaleta.iconoDe(t), size: 11, color: paleta.tintaDe(t)),
+    );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.line),
         boxShadow: [
           BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06), blurRadius: 6),
+            color: Colors.black.withValues(alpha: context.isDark ? 0.3 : 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final e in entradas)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: MapaPainter.colorParaTipo(e.$1),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 1),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    e.$2,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: colors.fg,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          fila(relleno(paleta.salon), 'Salón'),
+          fila(relleno(paleta.oficina), 'Oficina'),
+          fila(relleno(paleta.circulacion), 'Pasillo'),
+          fila(simbolo(TipoNodo.bano), 'Baños'),
+          fila(simbolo(TipoNodo.escalera), 'Escaleras'),
+          fila(simbolo(TipoNodo.ascensor), 'Ascensor'),
+          fila(simbolo(TipoNodo.entrada), 'Entrada'),
         ],
       ),
     );
@@ -578,24 +679,44 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     IconData icon,
     VoidCallback onTap, {
     bool activo = false,
+    required String tooltip,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: activo
-              ? colors.brand
-              : colors.surfaceElevated.withValues(alpha: 0.92),
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1), blurRadius: 8),
-          ],
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: activo ? colors.brand : colors.surfaceElevated,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: activo ? colors.brand : colors.line,
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: context.isDark ? 0.3 : 0.08,
+                  ),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Icon(
+              icon,
+              color: activo ? Colors.white : colors.fg,
+              size: 20,
+            ),
+          ),
         ),
-        child: Icon(icon,
-            color: activo ? Colors.white : colors.fg, size: 20),
       ),
     );
   }
@@ -603,8 +724,8 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
   Widget _buildBleChip(AppColors colors) {
     final tienePos = _posicionUsuarioNotifier.value != null;
     final beacons = _beaconsActivosNotifier.value;
-    final escaneando = _bleEstado == BleEstado.escaneando ||
-        _bleEstado == BleEstado.simulando;
+    final escaneando =
+        _bleEstado == BleEstado.escaneando || _bleEstado == BleEstado.simulando;
     final bgColor = tienePos ? colors.accessible : colors.bgMuted;
     final fgColor = tienePos ? Colors.white : colors.fgSoft;
     final label = tienePos
@@ -617,8 +738,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
         color: bgColor.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(999),
         boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08), blurRadius: 6),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6),
         ],
       ),
       child: Row(
@@ -651,10 +771,11 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     return _buildFicha(
       colors,
       titulo: poi.nombre,
-      subtitulo: _etiquetaTipo(poi.tipo) +
+      subtitulo:
+          _etiquetaTipo(poi.tipo) +
           (dist != null ? ' · ${dist.toStringAsFixed(1)} m de ti' : ''),
-      color: MapaPainter.colorParaTipo(poi.tipo),
-      icono: _iconoParaTipo(poi.tipo),
+      color: MapaPaleta.of(context).tintaDe(poi.tipo),
+      icono: MapaPaleta.iconoDe(poi.tipo),
       onCerrar: () => setState(() => _poiSeleccionado = null),
       onIr: () => _irHaciaPoi(poi),
     );
@@ -673,14 +794,18 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     final String? aviso = !r.tipo.esPublico
         ? 'Área técnica, sin acceso al público'
         : nodo == null
-            ? 'Todavía no hay ruta hasta aquí'
-            : null;
+        ? 'Todavía no hay ruta hasta aquí'
+        : null;
     return _buildFicha(
       colors,
       titulo: r.nombre,
       subtitulo: partes.join(' · '),
-      color: tipoNodo != null ? MapaPainter.colorParaTipo(tipoNodo) : colors.fgSoft,
-      icono: tipoNodo != null ? _iconoParaTipo(tipoNodo) : Icons.lock_outline_rounded,
+      color: tipoNodo != null
+          ? MapaPaleta.of(context).tintaDe(tipoNodo)
+          : colors.fgSoft,
+      icono: tipoNodo != null
+          ? MapaPaleta.iconoDe(tipoNodo)
+          : Icons.lock_outline_rounded,
       onCerrar: () => setState(() => _recintoSeleccionado = null),
       onIr: nodo != null ? () => _irHaciaPoi(nodo) : null,
       aviso: aviso,
@@ -742,10 +867,12 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: colors.fg,
+                        height: 1.25,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       subtitulo,
                       style: GoogleFonts.plusJakartaSans(
@@ -770,7 +897,11 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
               padding: const EdgeInsets.only(left: 2, bottom: 2),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline_rounded, size: 16, color: colors.fgSoft),
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: colors.fgSoft,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -811,30 +942,6 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
         ],
       ),
     );
-  }
-
-  static IconData _iconoParaTipo(TipoNodo tipo) {
-    switch (tipo) {
-      case TipoNodo.salon:
-        return Icons.school_outlined;
-      case TipoNodo.bano:
-        return Icons.wc_outlined;
-      case TipoNodo.oficina:
-        return Icons.business_outlined;
-      case TipoNodo.entrada:
-        return Icons.door_front_door_outlined;
-      case TipoNodo.escalera:
-        return Icons.stairs_outlined;
-      case TipoNodo.ascensor:
-        return Icons.elevator_outlined;
-      case TipoNodo.bebedero:
-        return Icons.water_drop_outlined;
-      case TipoNodo.comedor:
-        return Icons.restaurant_outlined;
-      case TipoNodo.interseccion:
-      case TipoNodo.marcadorAr:
-        return Icons.place_outlined;
-    }
   }
 
   static String _etiquetaTipoRecinto(TipoRecinto tipo) {

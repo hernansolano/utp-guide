@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+
 import '../../data/repositories/grafo_repository.dart';
+import '../../data/repositories/recinto_repository.dart';
+import '../../models/recinto.dart';
 import '../../models/tipo_nodo.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
+import '../widgets/map_view.dart';
 import '../widgets/quick_tile.dart';
 
 /// Pantalla de inicio. Lee metadata del grafo (edificio, piso, SVG)
@@ -13,8 +16,13 @@ import '../widgets/quick_tile.dart';
 /// la planta modelada, sin valores hardcoded en código.
 class HomeScreen extends StatefulWidget {
   final GrafoRepository grafoRepository;
+  final RecintoRepository recintoRepository;
 
-  const HomeScreen({super.key, required this.grafoRepository});
+  const HomeScreen({
+    super.key,
+    required this.grafoRepository,
+    required this.recintoRepository,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -24,6 +32,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _edificio;
   int? _piso;
   String? _svgPath;
+  Size? _mapaSize;
+  PlanoRecintos _plano = PlanoRecintos.vacio;
 
   // Easter egg: 7 taps sobre el logo abren el Modo Investigador (JIC).
   // Patrón conocido en Android: no se descubre por accidente, trivial
@@ -42,11 +52,15 @@ class _HomeScreenState extends State<HomeScreen> {
       final edificio = await widget.grafoRepository.obtenerEdificio();
       final piso = await widget.grafoRepository.obtenerPiso();
       final svg = await widget.grafoRepository.obtenerMapaSvgPath();
+      final dims = await widget.grafoRepository.obtenerDimensionesMapa();
+      final plano = await widget.recintoRepository.obtenerPlano();
       if (mounted) {
         setState(() {
           _edificio = edificio;
           _piso = piso;
           _svgPath = svg;
+          _mapaSize = Size(dims.anchoMetros, dims.altoMetros);
+          _plano = plano;
         });
       }
     } catch (e) {
@@ -79,40 +93,32 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: CustomScrollView(
               slivers: [
-                SliverToBoxAdapter(
-                  child: _buildHeader(context, colors),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildGreeting(context, colors),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildSearchBar(context, colors),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildMapPreview(context, colors),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildQuickTiles(context, colors),
-                ),
+                SliverToBoxAdapter(child: _buildHeader(context, colors)),
+                SliverToBoxAdapter(child: _buildGreeting(context, colors)),
+                SliverToBoxAdapter(child: _buildSearchBar(context, colors)),
+                SliverToBoxAdapter(child: _buildMapPreview(context, colors)),
+                SliverToBoxAdapter(child: _buildQuickTiles(context, colors)),
                 const SliverToBoxAdapter(child: SizedBox(height: 8)),
               ],
             ),
           ),
-          BottomNavWidget(
-            activeTab: 'home',
-            onTabChanged: _onTabChanged,
-          ),
+          BottomNavWidget(activeTab: 'home', onTabChanged: _onTabChanged),
         ],
       ),
     );
   }
 
   Widget _buildHeader(BuildContext context, AppColors colors) {
-    final overlineEdificio =
-        _edificio != null ? '$_edificio · UTP' : 'FISC · UTP';
+    final overlineEdificio = _edificio != null
+        ? '$_edificio · UTP'
+        : 'FISC · UTP';
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          20, MediaQuery.of(context).padding.top + 16, 20, 12),
+        20,
+        MediaQuery.of(context).padding.top + 16,
+        20,
+        12,
+      ),
       child: Row(
         children: [
           GestureDetector(
@@ -120,20 +126,19 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               width: 44,
               height: 44,
+              // El logo oficial tiene texto negro: va siempre sobre blanco,
+              // también en modo oscuro (si no, desaparece).
               decoration: BoxDecoration(
-                color: colors.surface,
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: colors.line),
               ),
               padding: const EdgeInsets.all(6),
               child: Image.asset(
-                'assets/maps/logo-utp-color.png',
+                'assets/images/logo-utp-color.png',
                 fit: BoxFit.contain,
-                errorBuilder: (ctx, e, s) => Icon(
-                  Icons.school_rounded,
-                  color: colors.brand,
-                  size: 24,
-                ),
+                errorBuilder: (ctx, e, s) =>
+                    Icon(Icons.school_rounded, color: colors.brand, size: 24),
               ),
             ),
           ),
@@ -174,7 +179,8 @@ class _HomeScreenState extends State<HomeScreen> {
             style: IconButton.styleFrom(
               backgroundColor: colors.bgSoft,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
           ),
         ],
@@ -268,91 +274,106 @@ class _HomeScreenState extends State<HomeScreen> {
         : 'FISC · PILOTO';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-      child: Container(
-        height: 180,
-        decoration: BoxDecoration(
-          color: colors.bgMuted,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: colors.line),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_svgPath != null)
-              SvgPicture.asset(
-                _svgPath!,
-                fit: BoxFit.cover,
-              )
-            else
-              const Center(
-                child: SizedBox(
-                  width: 24, height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            // Floor label pill
-            Positioned(
-              left: 12,
-              top: 12,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: colors.surfaceElevated.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  floorBadge,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.06 * 11,
-                    color: colors.brand,
+      child: GestureDetector(
+        onTap: () => context.push('/explorar'),
+        child: Container(
+          height: 180,
+          decoration: BoxDecoration(
+            color: colors.bgMuted,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Vista previa con el mismo render del mapa (recintos, muros y
+              // paleta del tema), sin gestos ni animaciones.
+              if (_mapaSize != null)
+                IgnorePointer(
+                  child: MapView(
+                    mapaSize: _mapaSize!,
+                    svgAsset: _svgPath,
+                    plano: _plano,
+                    estatico: true,
+                    acercamientoInicial: 1.15,
+                  ),
+                )
+              else
+                const Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-              ),
-            ),
-            // Open map button
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: GestureDetector(
-                onTap: () => context.push('/search'),
+              // Floor label pill
+              Positioned(
+                left: 12,
+                top: 12,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
+                    horizontal: 12,
+                    vertical: 6,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.map_outlined,
-                          color: colors.brand, size: 16),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Abrir mapa',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: colors.brand,
-                        ),
-                      ),
-                    ],
+                  decoration: BoxDecoration(
+                    color: colors.surfaceElevated.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    floorBadge,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.06 * 11,
+                      color: colors.brand,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+              // Open map button
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: GestureDetector(
+                  onTap: () => context.push('/explorar'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: colors.line),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.map_outlined, color: colors.brand, size: 16),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Abrir mapa',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.brand,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

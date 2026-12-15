@@ -118,6 +118,10 @@ class _MapaScreenState extends State<MapaScreen> {
   StreamSubscription<Position?>? _posicionSub;
   StreamSubscription<BleEstado>? _estadoBleSub;
 
+  /// Largo de la ruta al calcularse para este destino y perfil: base de la
+  /// barra de progreso (el re-enrutado al caminar la va acortando).
+  double _distanciaInicial = 0;
+
   /// Controlador imperativo del MapView. Permite invocar recentrar,
   /// encuadrar y activar el modo seguir desde los botones laterales.
   final _mapController = MapViewController();
@@ -200,9 +204,11 @@ class _MapaScreenState extends State<MapaScreen> {
     );
     if (!mounted || tokenLocal != _tokenRecalculo) return;
 
+    final rutaNueva = _ruta.isEmpty || perfil != _perfilActual;
     setState(() {
       _perfilActual = perfil;
       _ruta = ruta;
+      if (rutaNueva) _distanciaInicial = _largoDe(ruta);
       _pasos = PasoNavegacion.generarDesdeRuta(ruta);
       _pasoActualIndice = 0;
     });
@@ -480,14 +486,45 @@ class _MapaScreenState extends State<MapaScreen> {
 
   // ─── Distancia y tiempo de la ruta ─────────────────────────────────────────
 
-  double _distanciaRuta() {
+  double _distanciaRuta() => _largoDe(_ruta);
+
+  static double _largoDe(List<Nodo> ruta) {
     double total = 0;
-    for (int i = 0; i < _ruta.length - 1; i++) {
-      final dx = _ruta[i + 1].x - _ruta[i].x;
-      final dy = _ruta[i + 1].y - _ruta[i].y;
+    for (int i = 0; i < ruta.length - 1; i++) {
+      final dx = ruta[i + 1].x - ruta[i].x;
+      final dy = ruta[i + 1].y - ruta[i].y;
       total += sqrt(dx * dx + dy * dy);
     }
     return total;
+  }
+
+  /// Metros que faltan: desde la proyección del usuario sobre la ruta hasta
+  /// el destino. Sin posición, la ruta completa.
+  double _distanciaRestante(Position? pos) {
+    if (pos == null || _ruta.length < 2) return _distanciaRuta();
+    var mejorD = double.infinity;
+    var restante = _distanciaRuta();
+    var acumulado = 0.0;
+    for (int i = 0; i < _ruta.length - 1; i++) {
+      final a = _ruta[i];
+      final b = _ruta[i + 1];
+      final dx = b.x - a.x;
+      final dy = b.y - a.y;
+      final largo = sqrt(dx * dx + dy * dy);
+      final l2 = largo * largo;
+      final t = l2 == 0
+          ? 0.0
+          : (((pos.x - a.x) * dx + (pos.y - a.y) * dy) / l2).clamp(0.0, 1.0);
+      final px = a.x + t * dx;
+      final py = a.y + t * dy;
+      final d = sqrt(pow(pos.x - px, 2) + pow(pos.y - py, 2));
+      if (d < mejorD) {
+        mejorD = d;
+        restante = _distanciaRuta() - acumulado - t * largo;
+      }
+      acumulado += largo;
+    }
+    return max(restante, 0);
   }
 
   String _formatearDistancia(double metros) {
@@ -610,6 +647,7 @@ class _MapaScreenState extends State<MapaScreen> {
                                   recintoResaltadoId: _plano
                                       .recintoDeNodo(widget.destinoId)
                                       ?.id,
+                                  encuadrarRutaAlInicio: true,
                                 ),
                               );
                             },
@@ -889,10 +927,10 @@ class _MapaScreenState extends State<MapaScreen> {
     if (esLlegada) {
       subtitulo = '¡Has llegado!';
     } else if (posUsuario != null) {
+      final restante = _distanciaRestante(posUsuario);
       subtitulo =
           'Paso ${_pasoActualIndice + 1} de ${_pasos.length}'
-          ' · (${posUsuario.x.toStringAsFixed(1)} m, '
-          '${posUsuario.y.toStringAsFixed(1)} m)';
+          ' · faltan ${_formatearDistancia(restante)}';
     } else {
       subtitulo = paso != null && _pasos.length > 1
           ? 'Paso ${_pasoActualIndice + 1} de ${_pasos.length}'
@@ -900,80 +938,115 @@ class _MapaScreenState extends State<MapaScreen> {
           : 'Esperando señal BLE…';
     }
 
+    final progreso = esLlegada
+        ? 1.0
+        : _distanciaInicial > 0
+        ? (1 - _distanciaRestante(posUsuario) / _distanciaInicial).clamp(
+            0.0,
+            1.0,
+          )
+        : 0.0;
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
       decoration: BoxDecoration(
         color: colors.surfaceElevated,
         border: Border(top: BorderSide(color: colors.line)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: esLlegada ? colors.success : colors.brandSoft,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              iconoPaso,
-              color: esLlegada ? Colors.white : colors.brand,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tituloLinea,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: colors.fg,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  subtitulo,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: colors.fgMuted,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          GestureDetector(
-            onTap: () => context.canPop() ? context.pop() : context.go('/'),
-            child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: colors.line),
+          // Progreso del recorrido: una línea fina sobre la tarjeta.
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: progreso),
+            duration: const Duration(milliseconds: 400),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, _) => LinearProgressIndicator(
+              value: v,
+              minHeight: 3,
+              backgroundColor: Colors.transparent,
+              valueColor: AlwaysStoppedAnimation(
+                esLlegada ? colors.success : colors.brand,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.close_rounded, color: colors.danger, size: 14),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Salir',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: colors.danger,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 13, 20, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: esLlegada ? colors.success : colors.brandSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    iconoPaso,
+                    color: esLlegada ? Colors.white : colors.brand,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tituloLinea,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: colors.fg,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        subtitulo,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: colors.fgMuted,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                GestureDetector(
+                  onTap: () =>
+                      context.canPop() ? context.pop() : context.go('/'),
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: colors.line),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.close_rounded,
+                          color: colors.danger,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Salir',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.danger,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],

@@ -1,7 +1,9 @@
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+
 import 'app_config.dart';
 import 'data/repositories/beacon_repository.dart';
 import 'data/repositories/grafo_repository.dart';
@@ -33,39 +35,39 @@ import 'research/services/measurement_repository.dart';
 import 'research/services/research_exporter.dart';
 
 // ─── Repositorios (singleton por app) ─────────────────────────────────────────
-final _grafoRepository  = GrafoRepository();
+final _grafoRepository = GrafoRepository();
 final _beaconRepository = BeaconRepository();
 final _recintoRepository = RecintoRepository(_grafoRepository);
 
 // ─── Modo Investigador (JIC) ──────────────────────────────────────────────
 final _measurementRepository = MeasurementRepository();
-final _researchExporter      = ResearchExporter();
+final _researchExporter = ResearchExporter();
 
 // ─── Preferencias globales (ValueNotifier<bool>) ──────────────────────────────
 // Cada toggle de SettingsScreen está atado a uno de estos notifiers. En
 // Fase 4 se persistirán a disco; por ahora son in-memory.
 
-final darkModeNotifier              = ValueNotifier<bool>(false);
-final accesibleSoloRutasNotifier    = ValueNotifier<bool>(false);
-final vozHabilitadaNotifier         = ValueNotifier<bool>(false);
-final textoGrandeNotifier           = ValueNotifier<bool>(false);
+final darkModeNotifier = ValueNotifier<bool>(false);
+final accesibleSoloRutasNotifier = ValueNotifier<bool>(false);
+final vozHabilitadaNotifier = ValueNotifier<bool>(false);
+final textoGrandeNotifier = ValueNotifier<bool>(false);
 
 /// Si false, `PositioningService` no aplica snap-to-graph y emite la
 /// posición cruda del centroide ponderado. Útil para calibrar: ver el
 /// dot saltando "donde el sistema cree" sin que las aristas del grafo
 /// lo enmascaren. Default true (snap activo, comportamiento normal).
-final snapHabilitadoNotifier        = ValueNotifier<bool>(true);
+final snapHabilitadoNotifier = ValueNotifier<bool>(true);
 
 /// Cuando true, [TrazaService] acumula cada posición emitida en una
 /// polilínea visible sobre el mapa. Útil para ver el trayecto que el
 /// sistema marca mientras te mueves, y compararlo con la realidad.
-final trazaActivaNotifier           = ValueNotifier<bool>(false);
+final trazaActivaNotifier = ValueNotifier<bool>(false);
 
 /// Si true, el sistema usa el simulador BLE en lugar del escaneo real.
-final modoSimulacionNotifier        = ValueNotifier<bool>(false);
+final modoSimulacionNotifier = ValueNotifier<bool>(false);
 
 /// Posición virtual del usuario en modo simulación.
-final posicionVirtualNotifier       = ValueNotifier<Position?>(null);
+final posicionVirtualNotifier = ValueNotifier<Position?>(null);
 
 /// Calibración activa del sistema de posicionamiento.
 ///
@@ -74,8 +76,9 @@ final posicionVirtualNotifier       = ValueNotifier<Position?>(null);
 /// `PositioningService` escucha este notifier y aplica los cambios
 /// inmediatamente a las próximas lecturas. Ver
 /// `docs/adr/0011-calibracion-en-campo.md`.
-final calibracionNotifier =
-    ValueNotifier<CalibracionPositioning>(CalibracionPositioning.defaults);
+final calibracionNotifier = ValueNotifier<CalibracionPositioning>(
+  CalibracionPositioning.defaults,
+);
 
 // ─── Servicios de posicionamiento ────────────────────────────────────────────
 
@@ -105,7 +108,7 @@ final BleSource _bleSource = kSimuladorHabilitado
       )
     : _bleServiceReal;
 
-final _routingService     = RoutingService(_grafoRepository);
+final _routingService = RoutingService(_grafoRepository);
 final _positioningService = PositioningService(
   _bleSource,
   _beaconRepository,
@@ -113,15 +116,18 @@ final _positioningService = PositioningService(
   calibracionNotifier,
   snapHabilitadoListenable: snapHabilitadoNotifier,
 );
-final _ttsService         = TtsService();
-final _trazaService       = TrazaService(_positioningService, trazaActivaNotifier);
+final _ttsService = TtsService();
+final _trazaService = TrazaService(_positioningService, trazaActivaNotifier);
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 final _router = GoRouter(
   routes: [
     GoRoute(
       path: '/',
-      builder: (_, _) => HomeScreen(grafoRepository: _grafoRepository),
+      builder: (_, _) => HomeScreen(
+        grafoRepository: _grafoRepository,
+        recintoRepository: _recintoRepository,
+      ),
     ),
     GoRoute(
       path: '/search',
@@ -242,8 +248,10 @@ Future<void> main() async {
     // La app arranca igual con los defaults de calibración y el UUID
     // histórico, pero hay que dejar rastro: si no, un JSON roto pasa
     // desapercibido y el posicionamiento usa valores equivocados.
-    debugPrint('[main] beacon_config.json no se pudo cargar, se usan los '
-        'valores por defecto: $e');
+    debugPrint(
+      '[main] beacon_config.json no se pudo cargar, se usan los '
+      'valores por defecto: $e',
+    );
   }
   runApp(const UtpGuideApp());
 }
@@ -265,7 +273,8 @@ class UtpGuideApp extends StatelessWidget {
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(
-                textoGrandeNotifier.value ? 1.15 : 1.0),
+              textoGrandeNotifier.value ? 1.15 : 1.0,
+            ),
           ),
           child: child ?? const SizedBox.shrink(),
         ),

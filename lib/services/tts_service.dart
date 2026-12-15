@@ -1,111 +1,108 @@
-import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:flutter_tts/flutter_tts.dart';
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 
-/// Wrapper sobre `flutter_tts` configurado para español.
+/// Texto a voz en español con el motor del sistema, por un canal nativo
+/// propio (`utp_guide/tts`):
 ///
-/// El paquete envuelve APIs nativas de TTS (Android `TextToSpeech`,
-/// iOS `AVSpeechSynthesizer`). No hace llamadas de red — todo el
-/// procesamiento de voz ocurre en el dispositivo. Ver
-/// `docs/adr/0009-pinning-dependencias.md` para la auditoría que
-/// motivó el pin de versión.
+/// - Android: `TextToSpeech` en `android/app/.../TtsChannel.kt`.
+/// - iOS: `AVSpeechSynthesizer` en `ios/Runner/AppDelegate.swift`.
+///
+/// Reemplaza a flutter_tts (2026-12-15): la app solo necesita configurar,
+/// hablar y detener, y el plugin bloqueaba el Kotlin integrado de AGP 9. Todo
+/// ocurre en el dispositivo; no hay llamadas de red.
 ///
 /// Uso típico:
 /// ```dart
 /// final tts = TtsService();
 /// await tts.hablar('Gira a la izquierda');
-/// // ...
-/// tts.dispose();
 /// ```
 ///
-/// Las interrupciones se manejan automáticamente: una nueva llamada a
-/// `hablar()` cancela cualquier locución previa en curso, evitando que
-/// las instrucciones se solapen cuando el usuario pasa rápido entre
-/// pasos de navegación.
+/// Una nueva llamada a [hablar] interrumpe la locución anterior, así las
+/// instrucciones no se solapan cuando el usuario avanza rápido entre pasos.
+/// Mientras habla, el sistema baja el volumen de la música en lugar de
+/// pausarla (modo de indicaciones de navegación).
 class TtsService {
-  final FlutterTts _tts = FlutterTts();
-  bool _inicializado = false;
+  TtsService({@visibleForTesting MethodChannel? canal})
+      : _canal = canal ?? const MethodChannel('utp_guide/tts');
 
-  /// True si el motor TTS respondió correctamente en la primera
-  /// inicialización. False si lanzó excepción (motor no instalado,
-  /// idioma no soportado, etc.). Null antes del primer intento.
+  final MethodChannel _canal;
+  Future<bool>? _inicializacion;
+
+  /// True si el motor respondió y hay una voz en español; false si no (sin
+  /// motor, sin voz en español, o plataforma sin canal como la web). Null
+  /// antes del primer intento.
   ///
-  /// Cuando es false, [hablar] retorna sin lanzar — TTS es un accesorio,
-  /// no crítico. La UI puede consultar este getter para ocultar
-  /// controles de voz si quiere ser explícita, pero no es obligatorio.
+  /// Cuando es false, [hablar] retorna sin lanzar: la voz es un accesorio y
+  /// la navegación funciona sin ella.
   bool? _disponible;
   bool? get disponible => _disponible;
 
-  /// Idioma BCP-47. `es-ES` se elige sobre `es-419` o `es-MX` porque
-  /// es el más universalmente soportado por motores TTS del sistema en
-  /// Android e iOS. Si el dispositivo no tiene español instalado, la
-  /// locución falla silenciosamente — TtsService no lanza excepción.
-  static const _idioma = 'es-ES';
+  /// Idioma de la voz elegida por el sistema (p. ej. `es-MX`), o null.
+  String? _idioma;
+  String? get idioma => _idioma;
 
-  /// Velocidad de habla. 0.5 (mitad de velocidad normal del motor) suena
-  /// natural en español y deja al usuario procesar la indicación mientras
-  /// camina. Valores típicos: 0.4-0.6.
-  static const _velocidad = 0.5;
+  /// 1.0 = velocidad normal del motor. Se deja normal: las instrucciones son
+  /// cortas y el usuario las oye mientras camina.
+  static const _velocidad = 1.0;
 
-  /// Tono. 1.0 es el natural del motor. Subir o bajar suena artificial.
+  /// 1.0 = tono natural; subirlo o bajarlo suena artificial.
   static const _tono = 1.0;
 
-  /// Volumen relativo dentro del rango del sistema. 1.0 = máximo.
+  /// Volumen relativo dentro del rango del sistema.
   static const _volumen = 1.0;
 
-  /// Inicializa el motor TTS la primera vez que se necesita. Devuelve
-  /// true si todo funcionó, false si el motor no está disponible.
-  /// Caches el resultado en [_disponible] para no reintentar.
-  Future<bool> _asegurarInicializado() async {
-    if (_inicializado) return _disponible ?? false;
+  /// Configura el motor una sola vez (las llamadas concurrentes esperan la
+  /// misma inicialización).
+  Future<bool> _asegurarInicializado() =>
+      _inicializacion ??= _inicializar();
+
+  Future<bool> _inicializar() async {
     try {
-      await _tts.setLanguage(_idioma);
-      await _tts.setSpeechRate(_velocidad);
-      await _tts.setPitch(_tono);
-      await _tts.setVolume(_volumen);
-      _inicializado = true;
-      _disponible = true;
-      return true;
-    } catch (e) {
-      // Casos típicos: dispositivo sin motor TTS, idioma no soportado,
-      // emulador sin Google Play Services. La voz es accesorio: la
-      // navegación funciona sin ella.
-      debugPrint('[TtsService] TTS no disponible: $e');
-      _inicializado = true;
+      _idioma = await _canal.invokeMethod<String>('configurar', {
+        'velocidad': _velocidad,
+        'tono': _tono,
+        'volumen': _volumen,
+      });
+      _disponible = _idioma != null;
+      if (!_disponible!) {
+        debugPrint('[TtsService] Sin voz en español en este dispositivo');
+      }
+    } on MissingPluginException {
+      // Web o una plataforma sin canal nativo: la app sigue sin voz.
+      debugPrint('[TtsService] Texto a voz no disponible en esta plataforma');
       _disponible = false;
-      return false;
+    } on PlatformException catch (e) {
+      debugPrint('[TtsService] El motor de voz falló al configurar: $e');
+      _disponible = false;
     }
+    return _disponible!;
   }
 
-  /// Lee [texto] en voz alta. Si el motor TTS no está disponible, no
-  /// hace nada (sin lanzar). Si ya había una locución en curso, la
-  /// interrumpe — útil para navegación donde las instrucciones se
-  /// actualizan en tiempo real.
+  /// Lee [texto] en voz alta, interrumpiendo cualquier locución en curso. Si
+  /// el motor no está disponible no hace nada (sin lanzar).
   Future<void> hablar(String texto) async {
     if (texto.trim().isEmpty) return;
     if (!await _asegurarInicializado()) return;
     try {
-      await _tts.stop();
-      await _tts.speak(texto);
-    } catch (e) {
-      // Algo cambió en runtime (idioma desinstalado, audio focus perdido).
-      // Marcamos como no disponible y dejamos pasar.
-      debugPrint('[TtsService] falló speak(): $e');
-      _disponible = false;
+      final ok = await _canal.invokeMethod<bool>('hablar', {'texto': texto});
+      if (ok != true) debugPrint('[TtsService] El motor no aceptó: "$texto"');
+    } on PlatformException catch (e) {
+      debugPrint('[TtsService] falló hablar(): $e');
     }
   }
 
-  /// Detiene cualquier locución en curso. Útil cuando el usuario sale
-  /// de la pantalla de navegación.
+  /// Detiene la locución en curso (p. ej. al salir de la navegación).
   Future<void> detener() async {
-    if (_disponible == false) return;
+    if (_disponible != true) return;
     try {
-      await _tts.stop();
-    } catch (e) {
-      debugPrint('[TtsService] falló stop(): $e');
+      await _canal.invokeMethod<void>('detener');
+    } on PlatformException catch (e) {
+      debugPrint('[TtsService] falló detener(): $e');
     }
   }
 
   void dispose() {
-    _tts.stop();
+    detener();
   }
 }
