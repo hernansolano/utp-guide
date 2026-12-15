@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -166,6 +168,11 @@ class RecintosEtiquetasPainter extends CustomPainter {
   /// vista previa del Home): ahí solo estorban.
   static const double _pxPorMetroSimboloMinimo = 4.5;
 
+  /// Por debajo de este zoom no se dibuja ninguna etiqueta de recinto
+  /// (salvo la del seleccionado). Antes se dibujaban "las que cupieran" y
+  /// al alejarse quedaban unas pocas sueltas al azar: se veía desordenado.
+  static const double _pxPorMetroEtiquetas = 5.2;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (plano.estaVacio) return;
@@ -187,12 +194,18 @@ class RecintosEtiquetasPainter extends CustomPainter {
 
       final et = cache.de(r, paleta);
       if (et == null || !r.tienePoligono) continue;
-      final anchoPantalla = r.limites.width * pxPorMPantalla * 0.9;
+      if (!destacado && pxPorMPantalla < _pxPorMetroEtiquetas) continue;
+      final anchoPantalla = r.limites.width * pxPorMPantalla * 0.88;
       final altoPantalla = r.limites.height * pxPorMPantalla * 0.8;
       final principal = destacado ? et.principalDestacada : et.principal;
-      if (!destacado &&
-          (principal.width > anchoPantalla ||
-              principal.height > altoPantalla)) {
+      final cabe =
+          principal.width <= anchoPantalla && principal.height <= altoPantalla;
+      if (!cabe) {
+        // El seleccionado no se oculta: si su código no cabe en el recinto,
+        // va en una pastilla encima (en vez de desbordar sobre los muros).
+        if (destacado) {
+          _pintarPastilla(canvas, et.pastilla, aBox(r.limites.topCenter), z);
+        }
         continue;
       }
       final secundaria = et.secundaria;
@@ -202,8 +215,25 @@ class RecintosEtiquetasPainter extends CustomPainter {
           principal.height + secundaria.height + 2 <= altoPantalla;
 
       final alto = principal.height + (conNombre ? secundaria.height + 2 : 0);
+      final ancho = max(principal.width, conNombre ? secundaria.width : 0.0);
+      // La etiqueta del plano no siempre está centrada: se corre lo justo
+      // para que el texto no se salga del recinto.
+      final caja = Rect.fromPoints(
+        aBox(r.limites.topLeft),
+        aBox(r.limites.bottomRight),
+      );
+      final mx = ancho / 2 / z + 2 / z;
+      final my = alto / 2 / z + 2 / z;
+      final anclaje = Offset(
+        caja.width > 2 * mx
+            ? centro.dx.clamp(caja.left + mx, caja.right - mx)
+            : caja.center.dx,
+        caja.height > 2 * my
+            ? centro.dy.clamp(caja.top + my, caja.bottom - my)
+            : caja.center.dy,
+      );
       canvas.save();
-      canvas.translate(centro.dx, centro.dy);
+      canvas.translate(anclaje.dx, anclaje.dy);
       canvas.scale(1 / z);
       principal.paint(canvas, Offset(-principal.width / 2, -alto / 2));
       if (conNombre) {
@@ -214,6 +244,48 @@ class RecintosEtiquetasPainter extends CustomPainter {
       }
       canvas.restore();
     }
+  }
+
+  /// Globo con el código del recinto, apoyado sobre su borde superior
+  /// ([punta], en el box): no tapa el recinto ni choca con el pin del
+  /// destino, que cae sobre la puerta.
+  void _pintarPastilla(
+    Canvas canvas,
+    TextPainter texto,
+    Offset punta,
+    double z,
+  ) {
+    canvas.save();
+    canvas.translate(punta.dx, punta.dy);
+    canvas.scale(1 / z);
+    const pico = 5.0;
+    final alto = texto.height + 8;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(0, -pico - alto / 2 - 2),
+        width: texto.width + 16,
+        height: alto,
+      ),
+      const Radius.circular(999),
+    );
+    final globo = Path()
+      ..addRRect(rect)
+      ..moveTo(-pico, rect.bottom - 0.5)
+      ..lineTo(0, rect.bottom + pico)
+      ..lineTo(pico, rect.bottom - 0.5)
+      ..close();
+    canvas.drawPath(
+      globo.shift(const Offset(0, 1.5)),
+      Paint()
+        ..color = paleta.sombra
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    canvas.drawPath(globo, Paint()..color = paleta.resaltado);
+    texto.paint(
+      canvas,
+      Offset(-texto.width / 2, rect.center.dy - texto.height / 2),
+    );
+    canvas.restore();
   }
 
   static bool _esSimbolo(TipoRecinto t) =>
@@ -415,6 +487,7 @@ class EtiquetasRecintosCache {
     return EtiquetaRecinto(
       principal: tp(texto, 11, FontWeight.w700, p.texto),
       principalDestacada: tp(texto, 13, FontWeight.w800, p.resaltado),
+      pastilla: tp(texto, 12, FontWeight.w700, p.sobreResaltado),
       simbolo: tp(texto, 10.5, FontWeight.w700, p.textoSuave),
       secundaria: nombreAporta
           ? tp(
@@ -435,11 +508,13 @@ class EtiquetasRecintosCache {
 class EtiquetaRecinto {
   final TextPainter principal;
   final TextPainter principalDestacada;
+  final TextPainter pastilla;
   final TextPainter simbolo;
   final TextPainter? secundaria;
   const EtiquetaRecinto({
     required this.principal,
     required this.principalDestacada,
+    required this.pastilla,
     required this.simbolo,
     this.secundaria,
   });

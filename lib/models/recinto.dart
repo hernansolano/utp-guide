@@ -1,4 +1,5 @@
 import 'dart:ui' show Offset, Rect;
+
 import 'tipo_nodo.dart';
 
 /// Tipo de recinto del plano (salón, oficina, baño…).
@@ -205,5 +206,22 @@ class PlanoRecintos {
       if (r.nodoId == nodoId) return r;
     }
     return null;
+  }
+
+  /// Recinto con código de salón más cercano a [p] (por su etiqueta), sin
+  /// contar [excluir]. Sirve de referencia para lugares sin código, que
+  /// suelen repetirse: "Baño de damas · cerca de 1-112".
+  Recinto? conCodigoMasCercano(Offset p, {Recinto? excluir}) {
+    Recinto? mejor;
+    var mejorD = double.infinity;
+    for (final r in recintos) {
+      if (r.codigo == null || identical(r, excluir)) continue;
+      final d = (r.etiqueta - p).distanceSquared;
+      if (d < mejorD) {
+        mejorD = d;
+        mejor = r;
+      }
+    }
+    return mejor;
   }
 }

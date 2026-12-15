@@ -296,7 +296,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     svgAsset: _svgPath,
                     plano: _plano,
                     estatico: true,
-                    acercamientoInicial: 1.15,
+                    cubrirAlInicio: true,
                   ),
                 )
               else
@@ -387,13 +387,17 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildQuickTiles(BuildContext context, AppColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-      child: GridView.count(
-        crossAxisCount: 2,
+      // Alto fijo según el contenido (y el tamaño de texto), no proporción:
+      // con `childAspectRatio` las tarjetas quedaban con media altura vacía.
+      child: GridView(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          mainAxisExtent: 90 + MediaQuery.textScalerOf(context).scale(38),
+        ),
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 14,
-        mainAxisSpacing: 14,
-        childAspectRatio: 1.15,
         children: [
           QuickTile(
             icon: Icons.school_outlined,

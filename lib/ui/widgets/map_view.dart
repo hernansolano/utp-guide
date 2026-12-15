@@ -96,6 +96,11 @@ class MapView extends StatefulWidget {
   final bool encuadrarRutaAlInicio;
   final double acercamientoInicial;
 
+  /// Si true, el encuadre del edificio lo hace CUBRIR el área (recorta lo
+  /// que sobre) en vez de caber entero: útil en tarjetas apaisadas como la
+  /// vista previa del Home, donde "caber" deja franjas vacías.
+  final bool cubrirAlInicio;
+
   /// Vista previa no interactiva (p. ej. la tarjeta del Home): sin gestos
   /// ni animaciones continuas.
   final bool estatico;
@@ -119,6 +124,7 @@ class MapView extends StatefulWidget {
     this.recintoResaltadoId,
     this.encuadrarRutaAlInicio = false,
     this.acercamientoInicial = 1.0,
+    this.cubrirAlInicio = false,
     this.estatico = false,
   });
 
@@ -436,7 +442,7 @@ class _MapViewState extends State<MapView> with TickerProviderStateMixin {
       return;
     }
     final pxPorM = box.width / widget.mapaSize.width;
-    final ajuste = min(
+    final ajuste = (widget.cubrirAlInicio ? max<double> : min<double>)(
       vp.width / (huella.width * pxPorM),
       vp.height / (huella.height * pxPorM),
     );

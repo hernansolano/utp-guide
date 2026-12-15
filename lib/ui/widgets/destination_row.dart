@@ -1,14 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../models/nodo.dart';
 import '../../models/tipo_nodo.dart';
 import '../theme/app_theme.dart';
+import '../theme/mapa_paleta.dart';
 
+/// Fila de un destino en el buscador: ícono del tipo (el mismo color e
+/// ícono que en el mapa), nombre, tipo + referencia de ubicación, y una
+/// marca solo cuando el destino NO es accesible (marcar todos los demás era
+/// ruido).
 class DestinationRow extends StatelessWidget {
   final Nodo nodo;
   final bool showDivider;
   final VoidCallback onTap;
   final IconData? overrideIcon;
+
+  /// Referencia de ubicación ("cerca de 1-112"), para distinguir lugares
+  /// con el mismo nombre.
+  final String? detalle;
 
   const DestinationRow({
     super.key,
@@ -16,11 +26,25 @@ class DestinationRow extends StatelessWidget {
     required this.onTap,
     this.showDivider = true,
     this.overrideIcon,
+    this.detalle,
   });
+
+  static final _codigoAlFinal = RegExp(r'\s*\((\d-\d{2,3})\)$');
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final paleta = MapaPaleta.of(context);
+    final tinta = paleta.tintaDe(nodo.tipo);
+    // "Lab. de Química (1-101)" → título "Lab. de Química", código abajo: al
+    // final del nombre se cortaba con los nombres largos.
+    final m = _codigoAlFinal.firstMatch(nodo.nombre);
+    final titulo = m == null ? nodo.nombre : nodo.nombre.substring(0, m.start);
+    final subtitulo = [
+      _labelTipo(nodo.tipo),
+      if (m != null) m.group(1)!,
+      ?detalle,
+    ].join(' · ');
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -34,12 +58,12 @@ class DestinationRow extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: colors.brandSoft,
+                    color: tinta.withValues(alpha: context.isDark ? 0.16 : 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
-                    overrideIcon ?? _iconForTipo(nodo.tipo),
-                    color: colors.brand,
+                    overrideIcon ?? MapaPaleta.iconoDe(nodo.tipo),
+                    color: tinta,
                     size: 20,
                   ),
                 ),
@@ -49,7 +73,7 @@ class DestinationRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        nodo.nombre,
+                        titulo,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -59,7 +83,9 @@ class DestinationRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        _labelTipo(nodo.tipo),
+                        subtitulo,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
@@ -69,51 +95,31 @@ class DestinationRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (nodo.accesible) ...[
-                  Icon(Icons.accessible_rounded,
-                      color: colors.accessible, size: 18),
+                if (!nodo.accesible) ...[
+                  Tooltip(
+                    message: 'No accesible en silla de ruedas',
+                    child: Icon(
+                      Icons.not_accessible_rounded,
+                      color: colors.fgSoft,
+                      size: 18,
+                      semanticLabel: 'No accesible en silla de ruedas',
+                    ),
+                  ),
                   const SizedBox(width: 6),
                 ],
-                Icon(Icons.chevron_right_rounded,
-                    color: colors.fgSoft, size: 20),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: colors.fgSoft,
+                  size: 20,
+                ),
               ],
             ),
           ),
         ),
         if (showDivider)
-          Divider(
-            height: 1,
-            indent: 68,
-            endIndent: 0,
-            color: colors.line,
-          ),
+          Divider(height: 1, indent: 68, endIndent: 0, color: colors.line),
       ],
     );
-  }
-
-  IconData _iconForTipo(TipoNodo tipo) {
-    switch (tipo) {
-      case TipoNodo.salon:
-        return Icons.school_outlined;
-      case TipoNodo.bano:
-        return Icons.wc_outlined;
-      case TipoNodo.oficina:
-        return Icons.business_outlined;
-      case TipoNodo.ascensor:
-        return Icons.elevator_outlined;
-      case TipoNodo.escalera:
-        return Icons.stairs_outlined;
-      case TipoNodo.bebedero:
-        return Icons.water_drop_outlined;
-      case TipoNodo.comedor:
-        return Icons.restaurant_outlined;
-      case TipoNodo.interseccion:
-        return Icons.swap_calls_rounded;
-      case TipoNodo.entrada:
-        return Icons.door_front_door_outlined;
-      case TipoNodo.marcadorAr:
-        return Icons.view_in_ar_outlined;
-    }
   }
 
   String _labelTipo(TipoNodo tipo) {
@@ -121,7 +127,7 @@ class DestinationRow extends StatelessWidget {
       case TipoNodo.salon:
         return 'Salón';
       case TipoNodo.bano:
-        return 'Servicios';
+        return 'Baño';
       case TipoNodo.oficina:
         return 'Oficina';
       case TipoNodo.ascensor:

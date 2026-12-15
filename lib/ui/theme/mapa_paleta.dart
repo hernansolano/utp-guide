@@ -46,6 +46,9 @@ class MapaPaleta {
   /// Recinto seleccionado o destino.
   final Color resaltado;
 
+  /// Texto sobre [resaltado] (la pastilla del recinto seleccionado).
+  final Color sobreResaltado;
+
   final Color ruta;
 
   /// Borde de la ruta: la separa de los rellenos.
@@ -81,6 +84,7 @@ class MapaPaleta {
     required this.textoSuave,
     required this.halo,
     required this.resaltado,
+    required this.sobreResaltado,
     required this.ruta,
     required this.rutaBorde,
     required this.rutaRecorrida,
@@ -110,6 +114,7 @@ class MapaPaleta {
     textoSuave: Color(0xFF5A6378),
     halo: Color(0xE6FFFFFF),
     resaltado: Color(0xFF003087),
+    sobreResaltado: Color(0xFFFFFFFF),
     ruta: Color(0xFF1F4FD1),
     rutaBorde: Color(0xFFFFFFFF),
     rutaRecorrida: Color(0xFFA9B6D3),
@@ -139,6 +144,7 @@ class MapaPaleta {
     textoSuave: Color(0xFFA3ACC4),
     halo: Color(0xD90B0F1C),
     resaltado: Color(0xFF9DB8FF),
+    sobreResaltado: Color(0xFF0B0F1C),
     ruta: Color(0xFF8FB1FF),
     rutaBorde: Color(0xFF0B0F1C),
     rutaRecorrida: Color(0xFF4A5677),

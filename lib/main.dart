@@ -138,6 +138,7 @@ final _router = GoRouter(
         final tipoFiltro = extra?['tipoFiltro'] as TipoNodo?;
         return SearchScreen(
           grafoRepository: _grafoRepository,
+          recintoRepository: _recintoRepository,
           accesibleSoloRutasNotifier: accesibleSoloRutasNotifier,
           tipoFiltroInicial: tipoFiltro,
         );

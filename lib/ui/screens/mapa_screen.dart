@@ -431,7 +431,8 @@ class _MapaScreenState extends State<MapaScreen> {
         mejorSegmento = i;
       }
     }
-    return mejorSegmento;
+    // Un paso puede abarcar varios segmentos (tramos rectos fusionados).
+    return PasoNavegacion.pasoDeSegmento(_pasos, mejorSegmento);
   }
 
   double _distanciaPuntoASegmento(
