@@ -19,7 +19,6 @@ class SettingsScreen extends StatelessWidget {
   final ValueNotifier<bool> accesibleSoloRutasNotifier;
   final ValueNotifier<bool> vozHabilitadaNotifier;
   final ValueNotifier<bool> textoGrandeNotifier;
-  final ValueNotifier<bool> arAutomaticoNotifier;
   final ValueNotifier<bool> modoSimulacionNotifier;
   final ValueNotifier<bool> snapHabilitadoNotifier;
   final ValueNotifier<bool> trazaActivaNotifier;
@@ -30,7 +29,6 @@ class SettingsScreen extends StatelessWidget {
     required this.accesibleSoloRutasNotifier,
     required this.vozHabilitadaNotifier,
     required this.textoGrandeNotifier,
-    required this.arAutomaticoNotifier,
     required this.modoSimulacionNotifier,
     required this.snapHabilitadoNotifier,
     required this.trazaActivaNotifier,
@@ -54,7 +52,6 @@ class SettingsScreen extends StatelessWidget {
                 accesibleSoloRutasNotifier,
                 vozHabilitadaNotifier,
                 textoGrandeNotifier,
-                arAutomaticoNotifier,
                 modoSimulacionNotifier,
                 snapHabilitadoNotifier,
                 trazaActivaNotifier,
@@ -111,30 +108,6 @@ class SettingsScreen extends StatelessWidget {
                         onToggle: () => vozHabilitadaNotifier.value =
                             !vozHabilitadaNotifier.value,
                       ),
-                    ],
-                  ),
-                  _SettingsGroup(
-                    label: 'Mapa',
-                    children: [
-                      _SettingsRow(
-                        icon: Icons.map_outlined,
-                        title: 'Mapa por defecto al abrir',
-                        trailing: '2D',
-                        isLast: !kArHabilitado,
-                      ),
-                      // AR desactivada (ver app_config.dart). El toggle se
-                      // oculta; el código se conserva para reactivarla.
-                      if (kArHabilitado)
-                        _SettingsRow(
-                          icon: Icons.camera_alt_outlined,
-                          title: 'AR automático con teléfono vertical',
-                          sub: 'Cambia de modo según la orientación.',
-                          toggle: true,
-                          value: arAutomaticoNotifier.value,
-                          onToggle: () => arAutomaticoNotifier.value =
-                              !arAutomaticoNotifier.value,
-                          isLast: true,
-                        ),
                     ],
                   ),
                   // Sección "Desarrollador" solo visible en builds de debug.

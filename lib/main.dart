@@ -49,7 +49,6 @@ final darkModeNotifier              = ValueNotifier<bool>(false);
 final accesibleSoloRutasNotifier    = ValueNotifier<bool>(false);
 final vozHabilitadaNotifier         = ValueNotifier<bool>(false);
 final textoGrandeNotifier           = ValueNotifier<bool>(false);
-final arAutomaticoNotifier          = ValueNotifier<bool>(true);
 
 /// Si false, `PositioningService` no aplica snap-to-graph y emite la
 /// posición cruda del centroide ponderado. Útil para calibrar: ver el
@@ -151,7 +150,6 @@ final _router = GoRouter(
           recintoRepository: _recintoRepository,
           ttsService: _ttsService,
           trazaService: _trazaService,
-          arAutomaticoNotifier: arAutomaticoNotifier,
           modoSimulacionNotifier: modoSimulacionNotifier,
           posicionVirtualNotifier: posicionVirtualNotifier,
           vozHabilitadaNotifier: vozHabilitadaNotifier,
@@ -177,7 +175,6 @@ final _router = GoRouter(
         accesibleSoloRutasNotifier: accesibleSoloRutasNotifier,
         vozHabilitadaNotifier: vozHabilitadaNotifier,
         textoGrandeNotifier: textoGrandeNotifier,
-        arAutomaticoNotifier: arAutomaticoNotifier,
         modoSimulacionNotifier: modoSimulacionNotifier,
         snapHabilitadoNotifier: snapHabilitadoNotifier,
         trazaActivaNotifier: trazaActivaNotifier,

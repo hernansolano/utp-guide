@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:sensors_plus/sensors_plus.dart';
+
 import '../../data/repositories/grafo_repository.dart';
 import '../../data/repositories/recinto_repository.dart';
 import '../../models/recinto.dart';
@@ -17,21 +18,18 @@ import '../../services/positioning_service.dart';
 import '../../services/routing_service.dart';
 import '../../services/traza_service.dart';
 import '../../services/tts_service.dart';
-import '../../app_config.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/map_view.dart';
-import '../widgets/minimap_widget.dart';
 
 /// Pantalla principal de navegación.
 ///
 /// Renderiza el mapa via [MapView] (que maneja pan, zoom, seguir al
 /// usuario, encuadrar la ruta), más los overlays propios: pill con
-/// destino, controles laterales, FAB AR, tarjeta inferior con el paso
+/// destino, controles laterales, tarjeta inferior con el paso
 /// actual, debug overlay opcional.
 ///
 /// Las dimensiones del piso se leen de `GrafoRepository` en `initState`.
-/// El cambio mapa↔AR vía acelerómetro respeta `arAutomaticoNotifier`.
 class MapaScreen extends StatefulWidget {
   final String destinoId;
   final PerfilMovilidad perfil;
@@ -41,7 +39,6 @@ class MapaScreen extends StatefulWidget {
   final RecintoRepository recintoRepository;
   final TtsService ttsService;
   final TrazaService trazaService;
-  final ValueNotifier<bool> arAutomaticoNotifier;
   final ValueNotifier<bool> modoSimulacionNotifier;
   final ValueNotifier<Position?> posicionVirtualNotifier;
   final ValueNotifier<bool> vozHabilitadaNotifier;
@@ -56,7 +53,6 @@ class MapaScreen extends StatefulWidget {
     required this.recintoRepository,
     required this.ttsService,
     required this.trazaService,
-    required this.arAutomaticoNotifier,
     required this.modoSimulacionNotifier,
     required this.posicionVirtualNotifier,
     required this.vozHabilitadaNotifier,
@@ -72,7 +68,6 @@ class _MapaScreenState extends State<MapaScreen> {
   int _pasoActualIndice = 0;
   String? _error;
   bool _cargando = true;
-  bool _enModoAR = false;
   bool _recalculandoRuta = false;
 
   late PerfilMovilidad _perfilActual;
@@ -120,7 +115,6 @@ class _MapaScreenState extends State<MapaScreen> {
   DateTime _ultimoChequeoOrigen = DateTime.fromMillisecondsSinceEpoch(0);
   static const _msEntreChequeosOrigen = 600;
 
-  StreamSubscription<AccelerometerEvent>? _acelerometroSub;
   StreamSubscription<Position?>? _posicionSub;
   StreamSubscription<BleEstado>? _estadoBleSub;
 
@@ -134,9 +128,6 @@ class _MapaScreenState extends State<MapaScreen> {
     _perfilActual = widget.perfil;
     _mapController.addListener(_onMapControllerCambio);
     _cargarRutaYDimensiones();
-    // AR desactivada (ver app_config.dart): sin acelerómetro, sin cambio
-    // de modo. Se reactiva poniendo kArHabilitado en true.
-    if (kArHabilitado) _iniciarAcelerometro();
     _iniciarPosicionamiento();
   }
 
@@ -259,24 +250,6 @@ class _MapaScreenState extends State<MapaScreen> {
       return 'No se encontró el destino en el mapa.';
     }
     return 'No se pudo calcular la ruta.\nIntenta de nuevo.';
-  }
-
-  // ─── Acelerómetro ──────────────────────────────────────────────────────────
-
-  void _iniciarAcelerometro() {
-    _acelerometroSub =
-        accelerometerEventStream(
-          samplingPeriod: const Duration(milliseconds: 200),
-        ).listen((event) {
-          if (!widget.arAutomaticoNotifier.value) return;
-          final angulo = atan2(
-            event.z,
-            sqrt(event.x * event.x + event.y * event.y),
-          );
-          final grados = angulo * 180 / pi;
-          if (!_enModoAR && grados > 35) setState(() => _enModoAR = true);
-          if (_enModoAR && grados < 25) setState(() => _enModoAR = false);
-        });
   }
 
   // ─── Posicionamiento BLE ───────────────────────────────────────────────────
@@ -532,7 +505,6 @@ class _MapaScreenState extends State<MapaScreen> {
 
   @override
   void dispose() {
-    _acelerometroSub?.cancel();
     _posicionSub?.cancel();
     _estadoBleSub?.cancel();
     _mapController.removeListener(_onMapControllerCambio);
@@ -699,59 +671,17 @@ class _MapaScreenState extends State<MapaScreen> {
 
                 // Chip BLE (esquina inferior izquierda) — escucha los
                 // notifiers en lugar de depender de setState global.
-                if (!_enModoAR)
-                  Positioned(
-                    left: 16,
-                    bottom: 16,
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge([
-                        _posicionUsuarioNotifier,
-                        _beaconsActivosNotifier,
-                      ]),
-                      builder: (_, _) => _buildBleChip(colors),
-                    ),
+                Positioned(
+                  left: 16,
+                  bottom: 16,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _posicionUsuarioNotifier,
+                      _beaconsActivosNotifier,
+                    ]),
+                    builder: (_, _) => _buildBleChip(colors),
                   ),
-
-                // FAB AR/Mapa (desactivado: AR no se usa, ver app_config.dart).
-                if (kArHabilitado)
-                  Positioned(
-                    right: 20,
-                    bottom: 20,
-                    child: GestureDetector(
-                      onTap: () => setState(() => _enModoAR = !_enModoAR),
-                      child: Container(
-                        width: 60,
-                        height: 60,
-                        decoration: BoxDecoration(
-                          color: colors.brand,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: colors.brand.withValues(alpha: 0.35),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          _enModoAR
-                              ? Icons.map_rounded
-                              : Icons.camera_alt_rounded,
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                // Minimapa (modo AR).
-                if (_enModoAR)
-                  Positioned(
-                    left: 16,
-                    bottom: 16,
-                    child: MinimapWidget(ruta: _ruta, mapaSize: mapaSize),
-                  ),
-
+                ),
               ],
             ),
           ),
