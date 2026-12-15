@@ -5,16 +5,20 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.5
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
     sdk: flutter
+  # Material salió del núcleo de Flutter en 3.47: package:flutter/material.dart
+  # quedó obsoleto y se reemplaza por este paquete oficial de flutter.dev.
+  material_ui: ^1.14.0
   cupertino_icons: ^2.0.0
   flutter_svg: ^2.6.0
   go_router: ^18.2.1
   sensors_plus: ^7.1.1
-  google_fonts: ^8.2.1
+  google_fonts: ^9.0.0
   # Versiones pineadas exactas tras auditoría de seguridad (ADR-0009):
   # paquetes con código nativo y permisos de sistema. No subir sin
   # revisar changelog y rehacer auditoría.

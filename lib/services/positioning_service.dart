@@ -184,9 +184,8 @@ class PositioningService {
     this._beaconRepo,
     this._grafoRepo,
     this._calibracionListenable, {
-    ValueListenable<bool>? snapHabilitadoListenable,
-  })  : _snapHabilitadoListenable = snapHabilitadoListenable,
-        _calibracion = _calibracionListenable.value {
+    this._snapHabilitadoListenable,
+  }) : _calibracion = _calibracionListenable.value {
     _calibracionListenable.addListener(_onCalibracionCambio);
   }
 

@@ -56,8 +56,8 @@ class SimulatedBleService implements BleSource {
   SimulatedBleService(
     this._beaconRepo,
     this._posicionVirtualNotifier, {
-    double sigmaRuidoDbm = 3.0,
-  }) : _sigmaRuidoDbm = sigmaRuidoDbm;
+    this._sigmaRuidoDbm = 3.0,
+  });
 
   @override
   Stream<BeaconReading> get beaconStream => _beaconCtrl.stream;

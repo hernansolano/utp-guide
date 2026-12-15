@@ -1,5 +1,5 @@
 import 'dart:math';
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:material_ui/material_ui.dart' show IconData, Icons;
 import 'nodo.dart';
 
 /// Un paso de navegación es una instrucción atómica que el usuario debe
