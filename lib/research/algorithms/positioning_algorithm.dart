@@ -70,13 +70,14 @@ abstract class _CentroideBase implements PositioningAlgorithm {
 
   _CentroideBase(this.balizas, this.cal, this.piso);
 
-  double _txPower(int minor) =>
-      balizas[minor]?.txPowerDbm ?? cal.txPowerDbmDefault;
-
-  /// Modelo de path-loss: RSSI → distancia (metros).
-  double distanciaDe(double rssi, int minor) => pow(10.0,
-          (_txPower(minor) - rssi) / (10.0 * cal.nExponentePerdida))
-      .toDouble();
+  /// Modelo de path-loss: RSSI → distancia (metros). Misma fórmula que el
+  /// Modo Usuario ([CalibracionPositioning.distanciaDesdeRssi]).
+  double distanciaDe(double rssi, int minor) =>
+      CalibracionPositioning.distanciaDesdeRssi(
+        rssi: rssi,
+        txPower: cal.txPowerEfectivo(minor, balizas[minor]?.txPowerDbm),
+        n: cal.nExponentePerdida,
+      );
 
   /// La subclase devuelve la distancia filtrada para esta baliza dada la
   /// nueva lectura de RSSI.

@@ -21,6 +21,7 @@ class SettingsScreen extends StatelessWidget {
   final ValueNotifier<bool> textoGrandeNotifier;
   final ValueNotifier<bool> modoSimulacionNotifier;
   final ValueNotifier<bool> snapHabilitadoNotifier;
+  final ValueNotifier<bool> suavizadoHabilitadoNotifier;
   final ValueNotifier<bool> trazaActivaNotifier;
 
   const SettingsScreen({
@@ -31,6 +32,7 @@ class SettingsScreen extends StatelessWidget {
     required this.textoGrandeNotifier,
     required this.modoSimulacionNotifier,
     required this.snapHabilitadoNotifier,
+    required this.suavizadoHabilitadoNotifier,
     required this.trazaActivaNotifier,
   });
 
@@ -54,6 +56,7 @@ class SettingsScreen extends StatelessWidget {
                 textoGrandeNotifier,
                 modoSimulacionNotifier,
                 snapHabilitadoNotifier,
+                suavizadoHabilitadoNotifier,
                 trazaActivaNotifier,
               ]),
               builder: (context, _) => ListView(
@@ -134,13 +137,24 @@ class SettingsScreen extends StatelessWidget {
                           icon: Icons.alt_route_rounded,
                           title: 'Snap-to-graph',
                           sub:
-                              'Si está OFF, el punto azul muestra la '
-                              'posición cruda del centroide sin pegarse '
-                              'a los pasillos del grafo.',
+                              'Si está OFF, el punto azul no se acerca a '
+                              'los pasillos del grafo. Su valor inicial lo '
+                              'decide el entorno activo.',
                           toggle: true,
                           value: snapHabilitadoNotifier.value,
                           onToggle: () => snapHabilitadoNotifier.value =
                               !snapHabilitadoNotifier.value,
+                        ),
+                        _SettingsRow(
+                          icon: Icons.blur_on_rounded,
+                          title: 'Suavizado del punto',
+                          sub:
+                              'Si está OFF, el punto azul salta tal cual lo '
+                              'calcula el centroide, sin deslizarse.',
+                          toggle: true,
+                          value: suavizadoHabilitadoNotifier.value,
+                          onToggle: () => suavizadoHabilitadoNotifier.value =
+                              !suavizadoHabilitadoNotifier.value,
                         ),
                         _SettingsRow(
                           icon: Icons.gesture_rounded,

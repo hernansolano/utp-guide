@@ -570,7 +570,7 @@ $("expBeacons").addEventListener("click", () => {
   const cfg = {
     _descripcion: "Generado por tools/editor_mapa.html. Calibrar txPower y n en campo (/calibracion).",
     uuid: UUID, major: +$("piso").value || 1,
-    calibracion: { txPower_dbm_default: -65, n_exponente_perdida: 3.5, ventana_media_movil: 8, tolerancia_snap_metros: 3.0, expiracion_lectura_segundos: 3 },
+    calibracion: { txPower_dbm_default: -65, n_exponente_perdida: 3.5, ventana_media_movil: 8, tolerancia_snap_metros: 3.0, expiracion_lectura_segundos: 3, snap_por_defecto: false },
     beacons: dentro.map(b => ({ minor: b.minor, x: r3(b.x - crop.minX), y: r3(b.y - crop.minY), txPower_dbm: b.txPower, descripcion: b.desc || "" })),
   };
   descargar("beacon_config.json", JSON.stringify(cfg, null, 2), "application/json");

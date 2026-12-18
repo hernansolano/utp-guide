@@ -33,7 +33,9 @@ import '../widgets/map_view.dart';
 /// 3. Usar la herramienta "Distancia conocida" para que la app sugiera
 ///    valores de `n` o `txPower` que harían coincidir el cálculo
 /// 4. Mover los sliders para aplicar los valores y ver el efecto en vivo
-/// 5. Cuando los valores funcionen bien, copiarlos a
+/// 5. Los txPower aplicados por baliza y los sliders llegan al punto azul
+///    al instante (viven en `calibracionNotifier`), hasta reiniciar.
+/// 6. Cuando los valores funcionen bien, copiarlos a
 ///    `assets/data/beacon_config.json` y reiniciar la app
 ///
 /// Ver `docs/adr/0011-calibracion-en-campo.md`.
@@ -44,6 +46,7 @@ class CalibracionScreen extends StatefulWidget {
   final ValueNotifier<CalibracionPositioning> calibracionNotifier;
   final TrazaService trazaService;
   final ValueNotifier<bool> snapHabilitadoNotifier;
+  final ValueNotifier<bool> suavizadoHabilitadoNotifier;
   final ValueNotifier<bool> trazaActivaNotifier;
 
   const CalibracionScreen({
@@ -54,6 +57,7 @@ class CalibracionScreen extends StatefulWidget {
     required this.calibracionNotifier,
     required this.trazaService,
     required this.snapHabilitadoNotifier,
+    required this.suavizadoHabilitadoNotifier,
     required this.trazaActivaNotifier,
   });
 
@@ -65,16 +69,11 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   /// Stats acumuladas por baliza desde que se abrió la pantalla.
   final Map<int, BeaconStats> _stats = {};
 
-  /// txPower por baliza, cacheado de `beacon_config.json` para no hacer
-  /// I/O por cada lectura. Incluye los overrides aplicados en vivo, así
-  /// el cálculo de distancia de esta pantalla refleja la calibración.
-  final Map<int, double> _txPowerPorMinor = {};
-
-  /// txPower que el usuario aplicó manualmente por baliza desde la
-  /// herramienta "Distancia conocida". Solo estos se escriben como
-  /// `txPower_dbm` en el archivo generado; el resto conserva su valor
-  /// original. Vacío = ninguna baliza recalibrada todavía.
-  final Map<int, double> _txPowerOverrides = {};
+  /// `txPower_dbm` de cada baliza tal como viene en `beacon_config.json`
+  /// (null si la baliza usa el default global). Los ajustes en vivo no
+  /// van aquí: viven en `calibracionNotifier.value.txPowerPorBaliza`, así
+  /// llegan también al punto azul.
+  final Map<int, double?> _txPowerArchivo = {};
 
   /// Config completa de las balizas (x/y/descripcion), uuid y major,
   /// leídos al abrir. Necesarios para reconstruir el `beacon_config.json`
@@ -86,8 +85,14 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   /// Piso del grafo activo (para la posición real marcada en el mini-mapa).
   int _piso = 1;
 
-  /// Valor de calibración como vino del archivo, para poder restaurarlo.
+  /// Calibración tal como viene en el archivo, para poder restaurarla.
+  /// Se lee del repositorio (no del notifier, que puede traer cambios de
+  /// una visita anterior a esta pantalla).
   late CalibracionPositioning _calibracionOriginal;
+
+  /// `major` del entorno activo: las lecturas de otro piso (o del aula de
+  /// pruebas, major 99) no se mezclan en las estadísticas.
+  int? _majorFiltro;
 
   /// Estado de BLE para mostrar warnings.
   BleEstado _bleEstado = BleEstado.inactivo;
@@ -95,6 +100,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   StreamSubscription<BeaconReading>? _readingsSub;
   StreamSubscription<BleEstado>? _estadoSub;
   StreamSubscription<Position?>? _posSub;
+  StreamSubscription<Position?>? _crudaSub;
   StreamSubscription<AdvertisementCrudo>? _crudoSub;
 
   /// Si ya se mostró el aviso de "permisos negados" o "BT apagado".
@@ -126,8 +132,12 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   /// Posición real marcada por el usuario tocando el mini-mapa.
   Position? _posicionReal;
 
-  /// Última posición calculada por el PositioningService.
+  /// Último punto azul (con snap y suavizado, si están activos).
   Position? _posicionCalculada;
+
+  /// Último centroide crudo: el error se mide contra este, para que el
+  /// grafo y el suavizado no maquillen el resultado.
+  Position? _posicionCruda;
 
   /// Errores de posición acumulados mientras [_posicionReal] esté marcada.
   final ErrorPosicionStats _errorStats = ErrorPosicionStats();
@@ -145,6 +155,8 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     widget.positioningService.iniciar();
     _readingsSub = widget.positioningService.beaconStreamRaw.listen(_onReading);
     _posSub = widget.positioningService.posicionStream.listen(_onPosicion);
+    _crudaSub =
+        widget.positioningService.posicionCrudaStream.listen(_onPosicionCruda);
     _estadoSub = widget.positioningService.estadoBleStream.listen((e) {
       if (!mounted) return;
       setState(() {
@@ -176,13 +188,14 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     final beacons = await widget.beaconRepository.obtenerTodosLosBeacons();
     final uuid = await widget.beaconRepository.obtenerUuid();
     final major = await widget.beaconRepository.obtenerMajor();
+    _calibracionOriginal = cal;
+    _majorFiltro = major;
     for (final config in beacons) {
       _stats.putIfAbsent(
         config.minor,
         () => BeaconStats(minor: config.minor, descripcion: config.descripcion),
       );
-      _txPowerPorMinor[config.minor] =
-          config.txPowerDbm ?? cal.txPowerDbmDefault;
+      _txPowerArchivo[config.minor] = config.txPowerDbm;
     }
     // Cargar mapa para la sección de validación end-to-end.
     final dims = await widget.grafoRepository.obtenerDimensionesMapa();
@@ -200,12 +213,18 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     }
   }
 
-  /// Cada nueva posición calculada: si hay una posición real marcada,
-  /// acumular el error (distancia euclidiana entre ambas).
+  /// Cada nuevo punto azul: solo se dibuja en el mini-mapa.
   void _onPosicion(Position? pos) {
     if (!mounted) return;
+    setState(() => _posicionCalculada = pos);
+  }
+
+  /// Cada nuevo centroide crudo: si hay una posición real marcada,
+  /// acumular el error (distancia euclidiana entre ambas).
+  void _onPosicionCruda(Position? pos) {
+    if (!mounted) return;
     setState(() {
-      _posicionCalculada = pos;
+      _posicionCruda = pos;
       if (_posicionReal != null && pos != null) {
         final error = sqrt(
           pow(pos.x - _posicionReal!.x, 2) + pow(pos.y - _posicionReal!.y, 2),
@@ -215,9 +234,11 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     });
   }
 
-  /// El usuario tocó el mini-mapa: ahí está parado realmente. Reseteamos
-  /// los errores acumulados para empezar a medir desde esta posición.
+  /// El usuario tocó el mini-mapa: ahí está parado realmente. Se resetean
+  /// los errores acumulados y las ventanas del servicio, para que las
+  /// lecturas del punto anterior no inflen el error de este.
   void _onTapPosicionReal(Offset metros) {
+    widget.positioningService.resetearVentanas();
     setState(() {
       _posicionReal = Position(
         x: metros.dx,
@@ -234,11 +255,11 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   }
 
   void _onReading(BeaconReading r) {
-    final cal = widget.calibracionNotifier.value;
-    final txPower = _txPowerPorMinor[r.minor] ?? cal.txPowerDbmDefault;
-    final distancia = pow(10.0,
-            (txPower - r.rssi) / (10.0 * cal.nExponentePerdida))
-        .toDouble();
+    // Mismo filtro que el servicio: RSSI imposible (medición fallida) o
+    // baliza de otro piso / del aula de pruebas con el mismo minor.
+    if (r.rssi >= -20.0) return;
+    if (_majorFiltro != null && r.major != _majorFiltro) return;
+    final distancia = _distanciaDesdeRssi(r.minor, r.rssi);
 
     final stats = _stats.putIfAbsent(
         r.minor, () => BeaconStats(minor: r.minor));
@@ -246,6 +267,26 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     // Marcar para que el timer haga setState — evita rebuilds por lectura.
     _hayCambiosPendientes = true;
   }
+
+  /// txPower efectivo de una baliza: el aplicado en vivo, el del archivo
+  /// o el default global.
+  double _txPowerDe(int minor) => widget.calibracionNotifier.value
+      .txPowerEfectivo(minor, _txPowerArchivo[minor]);
+
+  /// Distancia con la calibración vigente (misma fórmula que el servicio).
+  double _distanciaDesdeRssi(int minor, double rssi) =>
+      CalibracionPositioning.distanciaDesdeRssi(
+        rssi: rssi,
+        txPower: _txPowerDe(minor),
+        n: widget.calibracionNotifier.value.nExponentePerdida,
+      );
+
+  /// Distancia que corresponde al RSSI **medio** de una baliza. Se calcula
+  /// desde la media en dBm (no promediando distancias, que la fórmula
+  /// exponencial infla) y con la calibración vigente, así un cambio de
+  /// `n` o de txPower se ve al instante.
+  double _distanciaMedia(BeaconStats stats) =>
+      _distanciaDesdeRssi(stats.minor, stats.rssiMean);
 
   /// Cada advertisement BLE recibido (filtrado o no). Mantenemos solo el
   /// último por deviceId con cap [_maxAdvertisementsListados] para no
@@ -267,6 +308,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     _readingsSub?.cancel();
     _estadoSub?.cancel();
     _posSub?.cancel();
+    _crudaSub?.cancel();
     _crudoSub?.cancel();
     _throttleTimer?.cancel();
     _distanciaController.dispose();
@@ -311,7 +353,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
         '${s.rssiStdDev.toStringAsFixed(2)},'
         '${s.rssiMin.toStringAsFixed(1)},'
         '${s.rssiMax.toStringAsFixed(1)},'
-        '${s.distanciaMean.toStringAsFixed(2)}',
+        '${_distanciaMedia(s).toStringAsFixed(2)}',
       );
     }
 
@@ -326,6 +368,8 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   }
 
   void _restaurarValoresOriginales() {
+    // Sin overrides de txPower: el original viene del archivo. Se conserva
+    // `snapPorDefecto`, que es del entorno y no un ajuste en vivo.
     widget.calibracionNotifier.value = _calibracionOriginal;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -339,16 +383,15 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     widget.calibracionNotifier.value = nueva;
   }
 
-  /// Aplica el txPower sugerido a una baliza: lo guarda como override
-  /// (para el archivo generado) y actualiza el cache vivo para que el
-  /// cálculo de distancia de esta pantalla lo refleje de inmediato. No
-  /// toca el PositioningService — el efecto en el dot real llega al pegar
-  /// el archivo y reiniciar.
+  /// Aplica el txPower sugerido a una baliza. Queda en
+  /// `calibracionNotifier`, así que el punto azul lo usa de inmediato (y
+  /// sobrevive a salir de esta pantalla, hasta reiniciar la app). Para
+  /// hacerlo permanente, copiar el archivo generado abajo.
   void _aplicarTxPower(int minor, double txPower) {
-    setState(() {
-      _txPowerOverrides[minor] = txPower;
-      _txPowerPorMinor[minor] = txPower;
-    });
+    final cal = widget.calibracionNotifier.value;
+    widget.calibracionNotifier.value = cal.copyWith(
+      txPowerPorBaliza: {...cal.txPowerPorBaliza, minor: txPower},
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('txPower de Minor $minor → '
@@ -382,6 +425,8 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
         'ventana_media_movil': cal.ventanaMediaMovil,
         'tolerancia_snap_metros': _numLimpio(cal.toleranciaSnapMetros, 1),
         'expiracion_lectura_segundos': cal.expiracionLecturaSegundos,
+        // Sin esto, al pegar el archivo el entorno volvería a snap ON.
+        'snap_por_defecto': cal.snapPorDefecto,
       },
       'beacons': [
         for (final b in _beaconsConfig)
@@ -389,10 +434,13 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
             'minor': b.minor,
             'x': _numLimpio(b.x, 2),
             'y': _numLimpio(b.y, 2),
-            'txPower_dbm': _numLimpio(
-              _txPowerOverrides[b.minor] ?? b.txPowerDbm ?? cal.txPowerDbmDefault,
-              1,
-            ),
+            // Solo si la baliza tiene uno propio: escribir el default
+            // global aquí lo congelaría para siempre en cada baliza.
+            if ((cal.txPowerPorBaliza[b.minor] ?? b.txPowerDbm) != null)
+              'txPower_dbm': _numLimpio(
+                (cal.txPowerPorBaliza[b.minor] ?? b.txPowerDbm)!,
+                1,
+              ),
             'descripcion': b.descripcion,
           },
       ],
@@ -409,7 +457,8 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
         '  "n_exponente_perdida": ${cal.nExponentePerdida.toStringAsFixed(2)},\n'
         '  "ventana_media_movil": ${cal.ventanaMediaMovil},\n'
         '  "tolerancia_snap_metros": ${cal.toleranciaSnapMetros.toStringAsFixed(1)},\n'
-        '  "expiracion_lectura_segundos": ${cal.expiracionLecturaSegundos}\n'
+        '  "expiracion_lectura_segundos": ${cal.expiracionLecturaSegundos},\n'
+        '  "snap_por_defecto": ${cal.snapPorDefecto}\n'
         '}';
   }
 
@@ -422,8 +471,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
       return null;
     }
     if (distReal == 1.0) return null; // log10(1) = 0, indefinido
-    final txPower =
-        _txPowerPorMinor[stats.minor] ?? widget.calibracionNotifier.value.txPowerDbmDefault;
+    final txPower = _txPowerDe(stats.minor);
     return (txPower - stats.rssiMean) / (10.0 * (log(distReal) / ln10));
   }
 
@@ -752,11 +800,13 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.snapHabilitadoNotifier,
+        widget.suavizadoHabilitadoNotifier,
         widget.trazaActivaNotifier,
         widget.trazaService.puntos,
       ]),
       builder: (_, _) {
         final snapOn = widget.snapHabilitadoNotifier.value;
+        final suavizadoOn = widget.suavizadoHabilitadoNotifier.value;
         final trazaOn = widget.trazaActivaNotifier.value;
         final cantidad = widget.trazaService.puntos.value.length;
 
@@ -764,17 +814,27 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
           title: 'Modo crudo & traza',
           subtitle:
               'Para comparar el cálculo del sistema con la realidad sin '
-              'que el snap-to-graph maquille los errores.',
+              'que el snap-to-graph ni el suavizado maquillen los errores. '
+              'La validación de abajo siempre mide el centroide crudo.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ToggleRow(
                 titulo: 'Snap-to-graph',
                 detalle: snapOn
-                    ? 'El dot se pega al pasillo más cercano (modo normal).'
-                    : 'El dot muestra la posición cruda del centroide.',
+                    ? 'El punto se acerca al pasillo más cercano (modo normal).'
+                    : 'El punto no se acerca a los pasillos del grafo.',
                 value: snapOn,
                 onChanged: (v) => widget.snapHabilitadoNotifier.value = v,
+              ),
+              const SizedBox(height: 10),
+              _ToggleRow(
+                titulo: 'Suavizado',
+                detalle: suavizadoOn
+                    ? 'El punto se desliza hacia cada posición nueva.'
+                    : 'El punto salta tal cual cae el cálculo.',
+                value: suavizadoOn,
+                onChanged: (v) => widget.suavizadoHabilitadoNotifier.value = v,
               ),
               const SizedBox(height: 10),
               _ToggleRow(
@@ -877,12 +937,19 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
                   '${_posicionReal!.y.toStringAsFixed(2)}) m',
             ),
             _ResultadoCalcRow(
-              label: 'App calcula',
-              valor: _posicionCalculada == null
+              label: 'Centroide',
+              valor: _posicionCruda == null
                   ? 'sin señal'
-                  : '(${_posicionCalculada!.x.toStringAsFixed(2)}, '
-                      '${_posicionCalculada!.y.toStringAsFixed(2)}) m',
+                  : '(${_posicionCruda!.x.toStringAsFixed(2)}, '
+                      '${_posicionCruda!.y.toStringAsFixed(2)}) m',
+              detalle: 'crudo, sin snap ni suavizado: el error se mide aquí',
             ),
+            if (_posicionCalculada != null)
+              _ResultadoCalcRow(
+                label: 'Punto azul',
+                valor: '(${_posicionCalculada!.x.toStringAsFixed(2)}, '
+                    '${_posicionCalculada!.y.toStringAsFixed(2)}) m',
+              ),
             if (_errorStats.tieneMuestras) ...[
               _ResultadoCalcRow(
                 label: 'Error actual',
@@ -953,7 +1020,10 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
           : Column(
               children: [
                 for (int i = 0; i < lista.length; i++) ...[
-                  _FilaBeacon(stats: lista[i]),
+                  _FilaBeacon(
+                    stats: lista[i],
+                    distanciaMedia: _distanciaMedia(lista[i]),
+                  ),
                   if (i < lista.length - 1)
                     Divider(height: 16, color: colors.line),
                 ],
@@ -1052,10 +1122,10 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
                 ),
                 _ResultadoCalcRow(
                   label: 'App calcula',
-                  valor: '${stats.distanciaMean.toStringAsFixed(2)} m',
+                  valor: '${_distanciaMedia(stats).toStringAsFixed(2)} m',
                   detalle:
-                      'error: ${(stats.distanciaMean - distReal).toStringAsFixed(2)} m',
-                  colorValor: (stats.distanciaMean - distReal).abs() > 1.0
+                      'error: ${(_distanciaMedia(stats) - distReal).toStringAsFixed(2)} m',
+                  colorValor: (_distanciaMedia(stats) - distReal).abs() > 1.0
                       ? colors.danger
                       : colors.success,
                 ),
@@ -1093,9 +1163,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
                   const SizedBox(height: 4),
                   _SugerenciaRow(
                     label: 'Cambiar txPower de Minor ${stats.minor}',
-                    valorActual:
-                        (_txPowerPorMinor[stats.minor] ?? widget.calibracionNotifier.value.txPowerDbmDefault)
-                            .toStringAsFixed(1),
+                    valorActual: _txPowerDe(stats.minor).toStringAsFixed(1),
                     valorSugerido:
                         txPowerSugerido?.toStringAsFixed(1) ?? '—',
                     explicacion: 'solo afecta a esta baliza',
@@ -1114,12 +1182,13 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
                       ),
                     ),
                   ),
-                  if (_txPowerOverrides.containsKey(stats.minor))
+                  if (widget.calibracionNotifier.value.txPowerPorBaliza
+                      .containsKey(stats.minor))
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
-                        '✓ Aplicado: ${_txPowerOverrides[stats.minor]!.toStringAsFixed(1)} dBm '
-                        '· queda en el archivo generado abajo',
+                        '✓ Aplicado: ${widget.calibracionNotifier.value.txPowerPorBaliza[stats.minor]!.toStringAsFixed(1)} dBm '
+                        '· ya lo usa el punto azul y queda en el archivo generado abajo',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11,
                           color: colors.success,
@@ -1139,7 +1208,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
     final cal = widget.calibracionNotifier.value;
     return _Card(
       title: 'Ajustes en vivo',
-      subtitle: 'Los cambios se aplican a las próximas lecturas en ~${cal.ventanaMediaMovil} samples',
+      subtitle: 'Los cambios se aplican al instante a la próxima posición',
       child: Column(
         children: [
           _SliderCalibracion(
@@ -1154,13 +1223,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
             valorOriginal: _calibracionOriginal.nExponentePerdida,
             onChanged: (v) {
               _aplicarNuevaCalibracion(
-                CalibracionPositioning(
-                  txPowerDbmDefault: cal.txPowerDbmDefault,
-                  nExponentePerdida: v,
-                  ventanaMediaMovil: cal.ventanaMediaMovil,
-                  toleranciaSnapMetros: cal.toleranciaSnapMetros,
-                  expiracionLecturaSegundos: cal.expiracionLecturaSegundos,
-                ),
+                cal.copyWith(nExponentePerdida: v,),
               );
             },
             ayuda:
@@ -1177,13 +1240,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
             valorOriginal: _calibracionOriginal.ventanaMediaMovil.toDouble(),
             onChanged: (v) {
               _aplicarNuevaCalibracion(
-                CalibracionPositioning(
-                  txPowerDbmDefault: cal.txPowerDbmDefault,
-                  nExponentePerdida: cal.nExponentePerdida,
-                  ventanaMediaMovil: v.toInt(),
-                  toleranciaSnapMetros: cal.toleranciaSnapMetros,
-                  expiracionLecturaSegundos: cal.expiracionLecturaSegundos,
-                ),
+                cal.copyWith(ventanaMediaMovil: v.toInt(),),
               );
             },
             ayuda: 'Más alto = más suavizado pero más lag',
@@ -1199,13 +1256,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
             valorOriginal: _calibracionOriginal.toleranciaSnapMetros,
             onChanged: (v) {
               _aplicarNuevaCalibracion(
-                CalibracionPositioning(
-                  txPowerDbmDefault: cal.txPowerDbmDefault,
-                  nExponentePerdida: cal.nExponentePerdida,
-                  ventanaMediaMovil: cal.ventanaMediaMovil,
-                  toleranciaSnapMetros: v,
-                  expiracionLecturaSegundos: cal.expiracionLecturaSegundos,
-                ),
+                cal.copyWith(toleranciaSnapMetros: v,),
               );
             },
             ayuda:
@@ -1215,9 +1266,8 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // A3: aplicar cambios de slider instantáneamente limpiando
-              // las ventanas de media móvil (que aún tienen valores
-              // calculados con la calibración anterior).
+              // Vacía las ventanas de media móvil (RSSI) y el suavizado,
+              // por ejemplo después de moverse de punto.
               TextButton.icon(
                 onPressed: () {
                   widget.positioningService.resetearVentanas();
@@ -1250,8 +1300,11 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   }
 
   Widget _buildSeccionValoresJson(BuildContext context, AppColors colors) {
-    final cargando = _uuid == null || _beaconsConfig.isEmpty;
-    final overrides = _txPowerOverrides.length;
+    // Solo depende de que el archivo se haya leído: un entorno sin balizas
+    // todavía dejaba esta tarjeta cargando siempre.
+    final cargando = _uuid == null;
+    final overrides =
+        widget.calibracionNotifier.value.txPowerPorBaliza.length;
     final subtitulo = cargando
         ? 'Cargando configuración…'
         : overrides == 0
@@ -1388,7 +1441,10 @@ class _Card extends StatelessWidget {
 
 class _FilaBeacon extends StatelessWidget {
   final BeaconStats stats;
-  const _FilaBeacon({required this.stats});
+
+  /// Distancia del RSSI medio con la calibración vigente.
+  final double distanciaMedia;
+  const _FilaBeacon({required this.stats, required this.distanciaMedia});
 
   @override
   Widget build(BuildContext context) {
@@ -1499,7 +1555,7 @@ class _FilaBeacon extends StatelessWidget {
                   'media ${stats.rssiMean.toStringAsFixed(1)}  ·  '
                   'mediana ${stats.rssiMediana.toStringAsFixed(1)}  ·  '
                   'σ ${stats.rssiStdDev.toStringAsFixed(1)}\n'
-                  'd ≈ ${stats.distanciaMean.toStringAsFixed(2)} m',
+                  'd ≈ ${distanciaMedia.toStringAsFixed(2)} m',
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11,

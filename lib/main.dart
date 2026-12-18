@@ -52,11 +52,16 @@ final accesibleSoloRutasNotifier = ValueNotifier<bool>(false);
 final vozHabilitadaNotifier = ValueNotifier<bool>(false);
 final textoGrandeNotifier = ValueNotifier<bool>(false);
 
-/// Si false, `PositioningService` no aplica snap-to-graph y emite la
-/// posición cruda del centroide ponderado. Útil para calibrar: ver el
-/// dot saltando "donde el sistema cree" sin que las aristas del grafo
-/// lo enmascaren. Default true (snap activo, comportamiento normal).
+/// Si false, `PositioningService` no aplica snap-to-graph: el punto no
+/// se acerca a los pasillos del grafo. Útil para calibrar sin que las
+/// aristas enmascaren el error. Su valor inicial lo decide el entorno
+/// activo (`snap_por_defecto` en `beacon_config.json`, true si falta), así
+/// que un reinicio no lo vuelve a encender en un entorno de pruebas.
 final snapHabilitadoNotifier = ValueNotifier<bool>(true);
+
+/// Si false, `PositioningService` no suaviza el punto y lo muestra tal
+/// cual cae. Independiente del snap.
+final suavizadoHabilitadoNotifier = ValueNotifier<bool>(true);
 
 /// Cuando true, [TrazaService] acumula cada posición emitida en una
 /// polilínea visible sobre el mapa. Útil para ver el trayecto que el
@@ -115,6 +120,7 @@ final _positioningService = PositioningService(
   _grafoRepository,
   calibracionNotifier,
   snapHabilitadoListenable: snapHabilitadoNotifier,
+  suavizadoHabilitadoListenable: suavizadoHabilitadoNotifier,
 );
 final _ttsService = TtsService();
 final _trazaService = TrazaService(_positioningService, trazaActivaNotifier);
@@ -184,6 +190,7 @@ final _router = GoRouter(
         textoGrandeNotifier: textoGrandeNotifier,
         modoSimulacionNotifier: modoSimulacionNotifier,
         snapHabilitadoNotifier: snapHabilitadoNotifier,
+        suavizadoHabilitadoNotifier: suavizadoHabilitadoNotifier,
         trazaActivaNotifier: trazaActivaNotifier,
       ),
     ),
@@ -227,6 +234,7 @@ final _router = GoRouter(
         calibracionNotifier: calibracionNotifier,
         trazaService: _trazaService,
         snapHabilitadoNotifier: snapHabilitadoNotifier,
+        suavizadoHabilitadoNotifier: suavizadoHabilitadoNotifier,
         trazaActivaNotifier: trazaActivaNotifier,
       ),
     ),
@@ -241,6 +249,7 @@ Future<void> main() async {
   // histórico hardcoded.
   try {
     calibracionNotifier.value = await _beaconRepository.obtenerCalibracion();
+    snapHabilitadoNotifier.value = calibracionNotifier.value.snapPorDefecto;
     final uuid = await _beaconRepository.obtenerUuid();
     // Propaga el UUID a la fuente real (o al multiplexer, si el simulador
     // estuviera habilitado). No requiere cast por plataforma.

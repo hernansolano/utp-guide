@@ -10,6 +10,8 @@
 /// valores por defecto.
 library;
 
+import 'dart:math';
+
 /// Configuración de una baliza física individual.
 ///
 /// El campo [txPowerDbm] sobreescribe el `txPower_dbm_default` global
@@ -96,13 +98,69 @@ class CalibracionPositioning {
   /// perdidos antes de descartar.
   final int expiracionLecturaSegundos;
 
+  /// Si el snap-to-graph arranca activado con este entorno (campo
+  /// opcional `snap_por_defecto`). Los entornos de prueba y calibración lo
+  /// ponen en `false` para medir sin que el grafo maquille el error; si
+  /// falta, vale `true` (comportamiento de producción). Ver ADR-0003.
+  final bool snapPorDefecto;
+
+  /// txPower aplicados en vivo por baliza desde la pantalla de
+  /// Calibración (minor → dBm). Tienen prioridad sobre el `txPower_dbm`
+  /// del archivo. No se leen del JSON: al exportar se escriben como el
+  /// `txPower_dbm` de cada baliza.
+  final Map<int, double> txPowerPorBaliza;
+
   const CalibracionPositioning({
     required this.txPowerDbmDefault,
     required this.nExponentePerdida,
     required this.ventanaMediaMovil,
     required this.toleranciaSnapMetros,
     required this.expiracionLecturaSegundos,
+    this.snapPorDefecto = true,
+    this.txPowerPorBaliza = const {},
   });
+
+  /// Rango aceptado de `n`. Fuera de él la fórmula de path-loss da
+  /// distancias absurdas (con n ≤ 0, división por cero o NaN).
+  static const double nMinimo = 1.0;
+  static const double nMaximo = 6.0;
+
+  /// Distancia estimada (m) con el modelo de path-loss log-normal:
+  /// `d = 10^((txPower − rssi) / (10·n))`. Única implementación de la
+  /// fórmula: la usan el servicio de posicionamiento, la pantalla de
+  /// calibración y los algoritmos del Modo Investigador.
+  static double distanciaDesdeRssi({
+    required double rssi,
+    required double txPower,
+    required double n,
+  }) =>
+      pow(10.0, (txPower - rssi) / (10.0 * n)).toDouble();
+
+  /// txPower efectivo de una baliza: override en vivo, luego el del
+  /// archivo ([txPowerArchivo]) y por último el default global.
+  double txPowerEfectivo(int minor, double? txPowerArchivo) =>
+      txPowerPorBaliza[minor] ?? txPowerArchivo ?? txPowerDbmDefault;
+
+  CalibracionPositioning copyWith({
+    double? txPowerDbmDefault,
+    double? nExponentePerdida,
+    int? ventanaMediaMovil,
+    double? toleranciaSnapMetros,
+    int? expiracionLecturaSegundos,
+    bool? snapPorDefecto,
+    Map<int, double>? txPowerPorBaliza,
+  }) =>
+      CalibracionPositioning(
+        txPowerDbmDefault: txPowerDbmDefault ?? this.txPowerDbmDefault,
+        nExponentePerdida: nExponentePerdida ?? this.nExponentePerdida,
+        ventanaMediaMovil: ventanaMediaMovil ?? this.ventanaMediaMovil,
+        toleranciaSnapMetros: toleranciaSnapMetros ?? this.toleranciaSnapMetros,
+        expiracionLecturaSegundos:
+            expiracionLecturaSegundos ?? this.expiracionLecturaSegundos,
+        snapPorDefecto: snapPorDefecto ?? this.snapPorDefecto,
+        txPowerPorBaliza: Map.unmodifiable(
+            txPowerPorBaliza ?? this.txPowerPorBaliza),
+      );
 
   /// Valores por defecto para edificio FISC (muros de concreto).
   ///
@@ -120,19 +178,35 @@ class CalibracionPositioning {
   ///
   /// Aplica defaults silenciosamente (sin lanzar excepción) para que el
   /// archivo pueda evolucionar agregando campos sin romper apps viejas.
+  /// Los valores fuera de rango se recortan: un `n` de 0 o una ventana de
+  /// 0 lecturas romperían el cálculo (NaN o todas las balizas con el
+  /// mismo peso). Acepta enteros escritos como `8.0`.
   factory CalibracionPositioning.fromJson(Map<String, dynamic> json) {
+    double? leerDouble(String clave) {
+      final v = (json[clave] as num?)?.toDouble();
+      return v != null && v.isFinite ? v : null;
+    }
+
+    final n = leerDouble('n_exponente_perdida');
+    final ventana = leerDouble('ventana_media_movil');
+    final tolerancia = leerDouble('tolerancia_snap_metros');
+    final expiracion = leerDouble('expiracion_lectura_segundos');
     return CalibracionPositioning(
-      txPowerDbmDefault: (json['txPower_dbm_default'] as num?)?.toDouble() ??
-          defaults.txPowerDbmDefault,
-      nExponentePerdida: (json['n_exponente_perdida'] as num?)?.toDouble() ??
-          defaults.nExponentePerdida,
-      ventanaMediaMovil:
-          json['ventana_media_movil'] as int? ?? defaults.ventanaMediaMovil,
-      toleranciaSnapMetros:
-          (json['tolerancia_snap_metros'] as num?)?.toDouble() ??
-              defaults.toleranciaSnapMetros,
-      expiracionLecturaSegundos: json['expiracion_lectura_segundos'] as int? ??
-          defaults.expiracionLecturaSegundos,
+      txPowerDbmDefault:
+          leerDouble('txPower_dbm_default') ?? defaults.txPowerDbmDefault,
+      nExponentePerdida: n == null
+          ? defaults.nExponentePerdida
+          : n.clamp(nMinimo, nMaximo),
+      ventanaMediaMovil: ventana == null
+          ? defaults.ventanaMediaMovil
+          : max(1, ventana.round()),
+      toleranciaSnapMetros: tolerancia == null
+          ? defaults.toleranciaSnapMetros
+          : max(0.0, tolerancia),
+      expiracionLecturaSegundos: expiracion == null
+          ? defaults.expiracionLecturaSegundos
+          : max(1, expiracion.round()),
+      snapPorDefecto: json['snap_por_defecto'] as bool? ?? true,
     );
   }
 }

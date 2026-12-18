@@ -23,29 +23,33 @@ import 'ble_source.dart';
 ///    por baliza individual o del default global. Ver
 ///    `docs/adr/0002-parametros-path-loss.md`.
 ///
-/// 2. **Media móvil:** se mantiene una cola FIFO de las últimas N
-///    distancias por baliza (default N=8). La distancia que se usa para
-///    trilateración es el promedio de la cola.
+/// 2. **Media móvil:** se mantiene una cola FIFO de los últimos N RSSI
+///    por baliza (default N=8) y se promedian **en dBm**. Recién ese
+///    promedio pasa por el path-loss. Promediar distancias estaba mal: la
+///    fórmula es exponencial, así que un solo bajón de señal inflaba el
+///    promedio varias veces (7 lecturas a 4,9 m y una a 178 m daban 26 m).
 ///
 /// 3. **Limpieza de balizas obsoletas:** balizas no detectadas en los
-///    últimos M segundos (default M=3) se eliminan del cálculo. Esto
-///    evita que una baliza fantasma siga sesgando la posición.
+///    últimos M segundos (default M=3) se eliminan del cálculo. Un timer
+///    revisa cada segundo, así que si todas expiran se emite `null` aunque
+///    no llegue ninguna lectura nueva.
 ///
 /// 4. **Trilateración por centroide ponderado:** posición = promedio
 ///    ponderado de las posiciones de las balizas activas, con peso
 ///    `w_i = 1/d_i²`. Ver `docs/adr/0001-centroide-ponderado.md`.
+///    Esta posición cruda se emite aparte en [posicionCrudaStream].
 ///
-/// 5. **Snap-to-graph:** proyecta la posición al punto más cercano de
-///    cualquier arista del grafo, si está dentro de la tolerancia
-///    configurada. Ver `docs/adr/0003-snap-to-graph-aristas.md`.
+/// 5. **Snap-to-graph:** acerca la posición a la arista más cercana del
+///    grafo, si está dentro de la tolerancia configurada. Ver
+///    `docs/adr/0003-snap-to-graph-aristas.md`.
+///
+/// 6. **Suavizado:** filtro exponencial por tiempo (no por lectura) para
+///    que el punto se deslice sin saltos. Se activa por separado del snap.
 ///
 /// **Calibración en vivo (ADR-0011):** la calibración se recibe vía
-/// `ValueListenable<CalibracionPositioning>`. Cuando el listenable
-/// notifica un cambio, los nuevos valores aplican inmediatamente a las
-/// próximas lecturas. La ventana de media móvil contiene valores ya
-/// convertidos a distancia, así que un cambio brusco de `n` tarda
-/// `ventanaMediaMovil` lecturas en converger. Para efecto instantáneo,
-/// el consumidor puede llamar [resetearVentanas].
+/// `ValueListenable<CalibracionPositioning>`. Como la ventana guarda RSSI
+/// y la distancia se calcula al trilaterar, un cambio de `n` o de txPower
+/// se aplica de inmediato a la próxima posición.
 ///
 /// **Ref counting (lifecycle):** [iniciar] y [detener] usan ref counting.
 /// Múltiples consumidores (ej: MapaScreen y CalibracionScreen) pueden
@@ -58,9 +62,18 @@ class PositioningService {
   final ValueListenable<CalibracionPositioning> _calibracionListenable;
 
   /// Listenable opcional para deshabilitar snap-to-graph en runtime.
-  /// Si es null (default), el snap siempre se aplica. Si está conectado
-  /// y emite `false`, las posiciones salen crudas del centroide.
+  /// Si es null (default), el snap siempre se aplica.
   final ValueListenable<bool>? _snapHabilitadoListenable;
+
+  /// Listenable opcional para deshabilitar el suavizado del punto. Si es
+  /// null (default), siempre se suaviza. Es independiente del snap: se
+  /// puede calibrar sin imán pero con el punto suavizado, como lo verá el
+  /// usuario, o todo apagado para ver el centroide tal cual.
+  final ValueListenable<bool>? _suavizadoHabilitadoListenable;
+
+  /// Reloj inyectable (los tests lo controlan). Se usa para la
+  /// expiración de lecturas y el suavizado por tiempo.
+  final DateTime Function() _reloj;
 
   /// Cache local de la calibración. Se actualiza vía listener del
   /// [_calibracionListenable], permitiendo cambios en runtime sin
@@ -91,29 +104,40 @@ class PositioningService {
   /// iniciar para que `_snapToGraph` no haga I/O por cada lectura.
   List<_AristaConNodos> _aristasCache = const [];
 
-  /// Lecturas suavizadas por baliza:
-  ///   minor → (cola de distancias FIFO, timestamp de última lectura)
+  /// Lecturas por baliza:
+  ///   minor → (cola de RSSI FIFO, timestamp de última lectura)
   final _lecturas = <int, _BeaconState>{};
 
-  /// Última posición calculada antes de aplicar snap-to-graph.
+  /// Última posición del centroide, antes del snap y del suavizado.
   /// Se expone vía [debugPosicionCruda] para herramientas de debug.
   Position? _debugPosicionCruda;
 
-  /// Última posición suavizada emitida (estado del filtro EMA que hace
-  /// que el dot se mueva fluido en vez de saltar). Se resetea al detener.
+  /// Última posición suavizada emitida (estado del filtro que hace que el
+  /// punto se mueva fluido en vez de saltar). Se resetea al detener, al
+  /// perder todas las balizas y al apagar el suavizado.
   Position? _posSuavizada;
 
-  /// Factor del EMA de suavizado del dot (0..1). Más bajo = más suave
-  /// pero con más lag.
-  static const double _alphaSuavizado = 0.35;
+  /// Constante de tiempo del suavizado, en segundos. En cada posición
+  /// nueva el punto recorre `1 − e^(−Δt/τ)` del camino hacia ella: tras τ
+  /// segundos llega al 63 %. Al ser por tiempo, el resultado no depende
+  /// de cuántas balizas haya ni de que iOS entregue las lecturas en
+  /// ráfagas de una vez por segundo. 0,7 s equivale al viejo factor fijo
+  /// de 0,35 con ~3 lecturas por segundo.
+  static const double _tauSuavizadoSegundos = 0.7;
 
   /// Fracción del "pull" del snap-to-graph (0 = sin pull, 1 = se pega del
   /// todo a la arista). Suave a propósito: encarrila/filtra sin imantar el
   /// dot al pasillo.
   static const double _factorSnap = 0.5;
 
+  /// Cada cuánto se revisa la expiración de lecturas sin esperar a que
+  /// llegue una nueva.
+  static const Duration _intervaloExpiracion = Duration(seconds: 1);
+
   final _controller = StreamController<Position?>.broadcast();
+  final _crudaController = StreamController<Position?>.broadcast();
   StreamSubscription<BeaconReading>? _bleSub;
+  Timer? _timerExpiracion;
 
   /// Cantidad de consumidores que llamaron `iniciar()` sin un
   /// `detener()` correspondiente. El servicio se mantiene activo
@@ -123,6 +147,17 @@ class PositioningService {
   /// Stream de posición estimada del usuario. Emite `null` cuando no
   /// hay balizas visibles o todas están expiradas.
   Stream<Position?> get posicionStream => _controller.stream;
+
+  /// Posición del centroide ponderado **sin** snap ni suavizado, emitida
+  /// junto con cada posición de [posicionStream] (y `null` cuando esta lo
+  /// es). Es la que se usa para medir el error en la calibración: así el
+  /// grafo y el filtro no maquillan el resultado.
+  Stream<Position?> get posicionCrudaStream => _crudaController.stream;
+
+  /// `major` del entorno activo, o `null` si el config no lo trae. Las
+  /// herramientas de calibración lo usan para aplicar el mismo filtro que
+  /// el servicio.
+  int? get majorActivo => _major;
 
   /// Stream de lecturas crudas de BLE (mismas que recibe el servicio
   /// antes de aplicarles path-loss y media móvil).
@@ -173,7 +208,7 @@ class PositioningService {
         e.key: BeaconDebugInfo(
           minor: e.key,
           rssi: e.value.ultimaRssi ?? 0,
-          distanciaEstimada: e.value.promedio,
+          distanciaEstimada: _distanciaPromedio(e.key, e.value),
           ultimaLectura: e.value.ultimoTimestamp,
         ),
     });
@@ -185,7 +220,10 @@ class PositioningService {
     this._grafoRepo,
     this._calibracionListenable, {
     this._snapHabilitadoListenable,
-  }) : _calibracion = _calibracionListenable.value {
+    this._suavizadoHabilitadoListenable,
+    @visibleForTesting DateTime Function()? reloj,
+  })  : _reloj = reloj ?? DateTime.now,
+        _calibracion = _calibracionListenable.value {
     _calibracionListenable.addListener(_onCalibracionCambio);
   }
 
@@ -211,7 +249,12 @@ class PositioningService {
     _piso = await _grafoRepo.obtenerPiso();
     await _precargarBeacons();
     await _precargarGrafo();
+    // Si el último consumidor llamó `detener()` mientras se precargaba,
+    // no hay que suscribirse ni escanear: quedaría un escaneo huérfano.
+    if (_refCount == 0) return;
     _bleSub = _ble.beaconStream.listen(_procesarLectura);
+    _timerExpiracion =
+        Timer.periodic(_intervaloExpiracion, (_) => revisarExpiracion());
     await _ble.iniciarEscaneo();
   }
 
@@ -271,22 +314,43 @@ class PositioningService {
     _refCount--;
     if (_refCount > 0) return; // otros consumidores siguen usando
 
+    _timerExpiracion?.cancel();
+    _timerExpiracion = null;
     await _bleSub?.cancel();
     _bleSub = null;
     _lecturas.clear();
     _configsBeacon.clear();
     _aristasCache = const [];
     _posSuavizada = null;
+    _instanteSuavizado = null;
     await _ble.detenerEscaneo();
   }
 
-  /// Limpia las ventanas de media móvil de todas las balizas. Útil para
-  /// aplicar inmediatamente cambios de calibración sin esperar que la
-  /// media móvil converja.
+  /// Limpia las ventanas de media móvil y el estado del suavizado. Útil
+  /// al cambiar de posición en la validación de la calibración, para que
+  /// el error no arrastre lecturas del punto anterior.
   void resetearVentanas() {
     _lecturas.clear();
     _debugPosicionCruda = null;
     _posSuavizada = null;
+    _instanteSuavizado = null;
+  }
+
+  /// Descarta las balizas expiradas y, si cambió el conjunto, vuelve a
+  /// emitir: la posición recalculada, o `null` si ya no queda ninguna.
+  /// La llama un timer cada segundo; antes la limpieza solo corría al
+  /// llegar una lectura, así que al perder la señal el punto se quedaba
+  /// congelado en la última posición.
+  @visibleForTesting
+  void revisarExpiracion() {
+    final antes = _lecturas.length;
+    _limpiarObsoletos();
+    if (_lecturas.length == antes) return;
+    if (_lecturas.isEmpty) {
+      _posSuavizada = null;
+      _instanteSuavizado = null;
+    }
+    _emitir(_trilaterarSync());
   }
 
   /// Hot path: se ejecuta hasta varias veces por segundo. **Cero awaits**
@@ -306,40 +370,47 @@ class PositioningService {
     if (_major != null && lectura.major != _major) return;
     if (!_configsBeacon.containsKey(lectura.minor)) return;
 
-    // 1. Modelo de path-loss → distancia
-    final txPower = _txPowerSync(lectura.minor);
-    final distancia = pow(10.0,
-            (txPower - lectura.rssi) / (10.0 * _calibracion.nExponentePerdida))
-        .toDouble();
-
-    // 2. Actualizar media móvil de esta baliza
+    // 1. Media móvil de esta baliza, en dBm. La distancia se calcula
+    //    después, al trilaterar, con la calibración vigente.
     final state = _lecturas.putIfAbsent(
         lectura.minor, () => _BeaconState(ventanaMax: _calibracion.ventanaMediaMovil));
     // Ajustar la ventana si el setting cambió en vivo.
     state.ajustarVentanaMax(_calibracion.ventanaMediaMovil);
-    state.agregar(distancia, lectura.rssi, lectura.timestamp);
+    state.agregar(lectura.rssi, lectura.timestamp);
 
-    // 3. Limpiar balizas obsoletas
+    // 2. Limpiar balizas obsoletas
     _limpiarObsoletos();
 
-    // 4 + 5. Trilateración + snap-to-graph
-    final pos = _trilaterarSync();
-    if (!_controller.isClosed) _controller.add(pos);
+    // 3-6. Path-loss, trilateración, snap y suavizado
+    _emitir(_trilaterarSync());
   }
 
-  double _txPowerSync(int minor) {
-    final c = _configsBeacon[minor];
-    return c?.txPowerDbm ?? _calibracion.txPowerDbmDefault;
+  /// Emite la posición procesada y la cruda que le corresponde.
+  void _emitir(Position? pos) {
+    if (!_controller.isClosed) _controller.add(pos);
+    if (!_crudaController.isClosed) {
+      _crudaController.add(pos == null ? null : _debugPosicionCruda);
+    }
   }
+
+  /// Distancia (m) que corresponde al RSSI promedio de una baliza.
+  double _distanciaPromedio(int minor, _BeaconState state) =>
+      CalibracionPositioning.distanciaDesdeRssi(
+        rssi: state.rssiPromedio,
+        txPower: _calibracion.txPowerEfectivo(
+            minor, _configsBeacon[minor]?.txPowerDbm),
+        n: _calibracion.nExponentePerdida,
+      );
 
   void _limpiarObsoletos() {
-    final ahora = DateTime.now();
+    final ahora = _reloj();
     final umbral = Duration(seconds: _calibracion.expiracionLecturaSegundos);
     _lecturas.removeWhere((_, state) =>
         ahora.difference(state.ultimoTimestamp) > umbral);
   }
 
   Position? _trilaterarSync() {
+    _debugPosicionCruda = null;
     if (_lecturas.isEmpty) return null;
 
     double sumX = 0, sumY = 0, sumW = 0;
@@ -347,29 +418,35 @@ class PositioningService {
     for (final entry in _lecturas.entries) {
       final config = _configsBeacon[entry.key];
       if (config == null) continue;
-      final avgDist = entry.value.promedio;
-      final w = 1.0 / max(avgDist * avgDist, 0.01);
+      final d = _distanciaPromedio(entry.key, entry.value);
+      // Una calibración rota (p. ej. n inválido) daría NaN o infinito:
+      // esa baliza no aporta, en vez de contaminar toda la posición.
+      if (!d.isFinite) continue;
+      final w = 1.0 / max(d * d, 0.01);
       sumX += config.x * w;
       sumY += config.y * w;
       sumW += w;
     }
 
-    if (sumW == 0) return null;
+    if (sumW == 0 || !sumW.isFinite) return null;
 
     final x = (sumX / sumW).clamp(0.0, _dimensiones.anchoMetros);
     final y = (sumY / sumW).clamp(0.0, _dimensiones.altoMetros);
+    if (!x.isFinite || !y.isFinite) return null;
 
-    _debugPosicionCruda =
-        Position(x: x, y: y, piso: _piso, timestamp: DateTime.now());
+    final cruda = Position(x: x, y: y, piso: _piso, timestamp: _reloj());
+    _debugPosicionCruda = cruda;
 
     final snapOn = _snapHabilitadoListenable?.value ?? true;
-    if (!snapOn) {
-      // Modo crudo (debug): sin snap ni suavizado, para ver el salto real
-      // del centroide tal cual cae.
+    final suavizadoOn = _suavizadoHabilitadoListenable?.value ?? true;
+    final conSnap = snapOn ? _snapToGraphSync(x, y) : cruda;
+    if (!suavizadoOn) {
+      // Sin suavizado: el punto salta tal cual cae (con o sin snap).
       _posSuavizada = null;
-      return Position(x: x, y: y, piso: _piso, timestamp: DateTime.now());
+      _instanteSuavizado = null;
+      return conSnap;
     }
-    return _suavizar(_snapToGraphSync(x, y));
+    return _suavizar(conSnap);
   }
 
   Position _snapToGraphSync(double x, double y) {
@@ -395,21 +472,32 @@ class PositioningService {
     final dentro = minDist <= _calibracion.toleranciaSnapMetros;
     final finalX = dentro ? x + _factorSnap * (snapX - x) : x;
     final finalY = dentro ? y + _factorSnap * (snapY - y) : y;
-    return Position(x: finalX, y: finalY, piso: _piso, timestamp: DateTime.now());
+    return Position(x: finalX, y: finalY, piso: _piso, timestamp: _reloj());
   }
 
-  /// Suaviza el movimiento del dot con un EMA: filtra saltos bruscos (una
-  /// lectura mala ya no teletransporta el dot) y hace la "raya" fluida.
+  /// Instante de la última posición suavizada (para el Δt del filtro).
+  DateTime? _instanteSuavizado;
+
+  /// Suaviza el movimiento del punto con un filtro exponencial por
+  /// tiempo: filtra saltos bruscos (una lectura mala ya no teletransporta
+  /// el punto) y hace la "raya" fluida. Ver [_tauSuavizadoSegundos].
   Position _suavizar(Position nueva) {
     final prev = _posSuavizada;
-    final s = prev == null
-        ? nueva
-        : Position(
-            x: prev.x + _alphaSuavizado * (nueva.x - prev.x),
-            y: prev.y + _alphaSuavizado * (nueva.y - prev.y),
-            piso: _piso,
-            timestamp: DateTime.now(),
-          );
+    final ahora = _reloj();
+    final antes = _instanteSuavizado;
+    _instanteSuavizado = ahora;
+    if (prev == null || antes == null) {
+      _posSuavizada = nueva;
+      return nueva;
+    }
+    final dt = ahora.difference(antes).inMicroseconds / 1e6;
+    final alpha = dt <= 0 ? 0.0 : 1 - exp(-dt / _tauSuavizadoSegundos);
+    final s = Position(
+      x: prev.x + alpha * (nueva.x - prev.x),
+      y: prev.y + alpha * (nueva.y - prev.y),
+      piso: _piso,
+      timestamp: ahora,
+    );
     _posSuavizada = s;
     return s;
   }
@@ -429,25 +517,28 @@ class PositioningService {
     _calibracionListenable.removeListener(_onCalibracionCambio);
     // Forzar shutdown sin importar el ref count.
     _refCount = 0;
+    _timerExpiracion?.cancel();
+    _timerExpiracion = null;
     _bleSub?.cancel();
     _bleSub = null;
     _lecturas.clear();
     _posSuavizada = null;
+    _instanteSuavizado = null;
     _ble.detenerEscaneo();
     _controller.close();
+    _crudaController.close();
   }
 }
 
-/// Estado interno por baliza: ventana FIFO de distancias suavizadas,
-/// último RSSI crudo y timestamp de la última lectura.
+/// Estado interno por baliza: ventana FIFO de RSSI (dBm), último RSSI
+/// crudo y timestamp de la última lectura.
 class _BeaconState {
   final Queue<double> _ventana = Queue<double>();
   int ventanaMax;
-  DateTime ultimoTimestamp;
+  late DateTime ultimoTimestamp;
   double? ultimaRssi;
 
-  _BeaconState({required this.ventanaMax})
-      : ultimoTimestamp = DateTime.now();
+  _BeaconState({required this.ventanaMax});
 
   /// Ajusta la capacidad de la ventana en runtime. Si la nueva capacidad
   /// es menor, recorta las muestras más viejas. Permite cambiar la
@@ -460,15 +551,17 @@ class _BeaconState {
     }
   }
 
-  void agregar(double distancia, double rssi, DateTime timestamp) {
-    _ventana.add(distancia);
+  void agregar(double rssi, DateTime timestamp) {
+    _ventana.add(rssi);
     if (_ventana.length > ventanaMax) _ventana.removeFirst();
     ultimaRssi = rssi;
     ultimoTimestamp = timestamp;
   }
 
-  double get promedio =>
-      _ventana.isEmpty ? 0 : _ventana.reduce((a, b) => a + b) / _ventana.length;
+  /// Promedio de los RSSI de la ventana, en dBm. Nunca se llama con la
+  /// ventana vacía: el estado se crea junto con su primera lectura.
+  double get rssiPromedio =>
+      _ventana.reduce((a, b) => a + b) / _ventana.length;
 }
 
 /// Snapshot inmutable de la config de una baliza, cacheado para que el
