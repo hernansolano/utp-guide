@@ -29,9 +29,10 @@ import 'ble_source.dart';
 /// **Cómo funciona:**
 /// 1. `configurarUuidObjetivo(uuid)` o el default define la región a
 ///    monitorear (una sola región por iOS limit).
-/// 2. `iniciarEscaneo()` pide permisos de location vía
-///    `flutterBeacon.requestAuthorization`, verifica BT y location
-///    services, e inicia el stream de `ranging`.
+/// 2. `iniciarEscaneo()` pide la ubicación "mientras se usa la app" y, con
+///    el permiso concedido, inicia el stream de `ranging`. Se queda atento a
+///    los cambios de permiso, de ubicación y de Bluetooth: si el usuario los
+///    activa desde Ajustes, el escaneo arranca solo.
 /// 3. Cada `RangingResult` trae 0..N `Beacon`s detectados con su UUID,
 ///    major, minor, RSSI y distancia estimada por iOS. Los convertimos
 ///    a [BeaconReading] y los re-emitimos.
@@ -46,8 +47,17 @@ class IbeaconCoreLocationService implements BleSource {
 
   StreamSubscription<RangingResult>? _rangingSub;
   StreamSubscription<BluetoothState>? _btSub;
+  StreamSubscription<AuthorizationStatus>? _authSub;
   BleEstado _estadoActual = BleEstado.inactivo;
+
+  /// True desde que alguien pide escanear hasta que lo detiene, aunque
+  /// todavía falte el permiso.
   bool _activo = false;
+  bool _btApagado = false;
+
+  /// Cambia en cada inicio y parada. Un paso asíncrono que al volver
+  /// encuentra otro turno quedó obsoleto y no sigue.
+  int _turno = 0;
 
   IbeaconCoreLocationService({String? uuidObjetivo})
       : _uuidObjetivo = (uuidObjetivo ?? _uuidDefault).toLowerCase();
@@ -82,138 +92,177 @@ class IbeaconCoreLocationService implements BleSource {
   @override
   Future<void> iniciarEscaneo() async {
     if (_activo) return;
-
-    if (kDebugMode) {
-      debugPrint('[IbeaconCoreLocation] iniciarEscaneo() — uuid=$_uuidObjetivo');
-    }
-
+    _activo = true;
+    _btApagado = false;
+    final turno = ++_turno;
+    _log('iniciarEscaneo() — uuid=$_uuidObjetivo');
     _emitir(BleEstado.solicitandoPermisos);
 
-    // Paso 1 — inicializar el bridge nativo.
     try {
+      // El plugin pide "Siempre" por defecto, y la app solo ubica con el
+      // mapa abierto. Va antes de inicializar: al encender el Bluetooth, el
+      // propio plugin pide el permiso con el tipo que tenga configurado.
+      await flutterBeacon
+          .setLocationAuthorizationTypeDefault(AuthorizationStatus.whenInUse);
       await flutterBeacon.initializeScanning;
     } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[IbeaconCoreLocation] initializeScanning falló: $e');
+      debugPrint('[IbeaconCoreLocation] no se pudo inicializar: $e');
+      if (turno == _turno) {
+        _activo = false;
+        _emitir(BleEstado.error);
       }
-      _emitir(BleEstado.error);
       return;
     }
+    if (turno != _turno) return;
 
-    // Paso 2 — solicitar permisos de location. En iOS este método
-    // dispara el diálogo nativo "Allow X to use your location".
-    try {
-      final auth = await flutterBeacon.authorizationStatus;
-      if (kDebugMode) {
-        debugPrint('[IbeaconCoreLocation] auth inicial: $auth');
-      }
-      if (auth != AuthorizationStatus.allowed &&
-          auth != AuthorizationStatus.always &&
-          auth != AuthorizationStatus.whenInUse) {
-        await flutterBeacon.requestAuthorization;
-        final tras = await flutterBeacon.authorizationStatus;
-        if (kDebugMode) {
-          debugPrint('[IbeaconCoreLocation] auth tras request: $tras');
-        }
-        if (tras != AuthorizationStatus.allowed &&
-            tras != AuthorizationStatus.always &&
-            tras != AuthorizationStatus.whenInUse) {
-          _emitir(BleEstado.permisosNegados);
-          return;
-        }
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[IbeaconCoreLocation] auth error: $e');
-      }
-      _emitir(BleEstado.permisosNegados);
-      return;
-    }
+    _authSub = flutterBeacon.authorizationStatusChanged().listen(
+          (_) => _revisarPermiso(turno),
+          onError: (Object e) =>
+              debugPrint('[IbeaconCoreLocation] cambio de permiso: $e'),
+        );
+    _btSub = flutterBeacon.bluetoothStateChanged().listen(
+          _onBluetooth,
+          onError: (Object e) =>
+              debugPrint('[IbeaconCoreLocation] cambio de Bluetooth: $e'),
+        );
 
-    // Paso 3 — verificar BT encendido. En iOS, Core Location ranging
-    // todavía requiere BT activo aunque use otra API. Si está apagado se
-    // arranca igual el ranging (empieza a entregar beacons solo cuando el
-    // usuario lo encienda), pero el estado debe quedar en
-    // `bluetoothApagado`, no pisarse con `escaneando` al final.
-    var btEncendido = true;
+    await _revisarPermiso(turno, pedir: true);
+    if (turno != _turno) return;
+
+    // El stream de Bluetooth solo avisa de cambios; el estado inicial hay que
+    // preguntarlo (tarda hasta 2 s, por eso va al final).
     try {
-      final btState = await flutterBeacon.bluetoothState;
-      if (kDebugMode) {
-        debugPrint('[IbeaconCoreLocation] btState: $btState');
-      }
-      btEncendido = btState == BluetoothState.stateOn;
+      final bt = await flutterBeacon.bluetoothState;
+      if (turno == _turno) _onBluetooth(bt);
     } catch (e) {
-      // Si el chequeo falla, intentamos arrancar igual — el ranging
-      // dará error si BT no está.
       debugPrint('[IbeaconCoreLocation] no se pudo leer el estado de BT: $e');
     }
+  }
 
-    // Paso 4 — arrancar ranging de la región objetivo.
-    final regions = <Region>[
+  /// Lee el permiso de ubicación y pone el escaneo en el estado que
+  /// corresponde. Se llama al iniciar y en cada cambio de permiso.
+  ///
+  /// No espera el resultado de `requestAuthorization`: si el permiso ya
+  /// estaba negado iOS no muestra el diálogo ni avisa, y esa llamada no
+  /// termina nunca. La respuesta del usuario llega por el stream de cambios.
+  Future<void> _revisarPermiso(int turno, {bool pedir = false}) async {
+    final AuthorizationStatus permiso;
+    final bool ubicacion;
+    try {
+      permiso = await flutterBeacon.authorizationStatus;
+      ubicacion = await flutterBeacon.checkLocationServicesIfEnabled;
+    } catch (e) {
+      debugPrint('[IbeaconCoreLocation] no se pudo leer el permiso: $e');
+      if (turno == _turno) _emitir(BleEstado.error);
+      return;
+    }
+    if (turno != _turno) return;
+    _log('permiso: $permiso, ubicación encendida: $ubicacion');
+
+    // Con la ubicación del teléfono apagada iOS informa el permiso como
+    // negado, así que esto se mira primero.
+    if (!ubicacion) {
+      _pararRanging();
+      _emitir(BleEstado.ubicacionApagada);
+    } else if (_concedido(permiso)) {
+      _iniciarRanging();
+      _emitir(_btApagado ? BleEstado.bluetoothApagado : BleEstado.escaneando);
+    } else if (permiso == AuthorizationStatus.notDetermined) {
+      _emitir(BleEstado.solicitandoPermisos);
+      if (pedir) unawaited(_pedirPermiso());
+    } else {
+      _pararRanging();
+      _emitir(BleEstado.permisosNegados);
+    }
+  }
+
+  static bool _concedido(AuthorizationStatus s) =>
+      s == AuthorizationStatus.allowed ||
+      s == AuthorizationStatus.always ||
+      s == AuthorizationStatus.whenInUse;
+
+  Future<void> _pedirPermiso() async {
+    try {
+      await flutterBeacon.requestAuthorization;
+    } catch (e) {
+      // El plugin informa la negativa como excepción; el estado ya lo
+      // actualiza `_revisarPermiso` con el aviso de cambio.
+      _log('requestAuthorization: $e');
+    }
+  }
+
+  void _iniciarRanging() {
+    _rangingSub ??= flutterBeacon.ranging([
       Region(identifier: 'utp-guide', proximityUUID: _uuidObjetivo),
-    ];
-
-    _rangingSub = flutterBeacon.ranging(regions).listen(
+    ]).listen(
       _onRangingResult,
-      onError: (e) {
-        if (kDebugMode) {
-          debugPrint('[IbeaconCoreLocation] ranging error: $e');
-        }
+      onError: (Object e) {
+        debugPrint('[IbeaconCoreLocation] ranging error: $e');
         _emitir(BleEstado.error);
       },
     );
+  }
 
-    // Escuchar cambios del estado de BT para reflejarlos en la UI.
-    _btSub = flutterBeacon.bluetoothStateChanged().listen((BluetoothState s) {
-      if (kDebugMode) {
-        debugPrint('[IbeaconCoreLocation] bluetoothStateChanged: $s');
-      }
-      if (s == BluetoothState.stateOn) {
-        if (_activo) _emitir(BleEstado.escaneando);
-      } else {
-        _emitir(BleEstado.bluetoothApagado);
-      }
-    });
+  void _pararRanging() {
+    _rangingSub?.cancel();
+    _rangingSub = null;
+  }
 
-    _activo = true;
-    _emitir(btEncendido ? BleEstado.escaneando : BleEstado.bluetoothApagado);
+  /// Con el Bluetooth apagado el ranging sigue pedido y vuelve a entregar
+  /// balizas solo al encenderlo. Solo cuenta como apagado `stateOff`: si el
+  /// usuario negó el permiso de Bluetooth a la app, Core Location detecta
+  /// las balizas igual.
+  void _onBluetooth(BluetoothState s) {
+    _log('Bluetooth: $s');
+    if (s != BluetoothState.stateOn && s != BluetoothState.stateOff) return;
+    _btApagado = s == BluetoothState.stateOff;
+    // Sin ranging manda el aviso de permiso o de ubicación.
+    if (_rangingSub == null) return;
+    _emitir(_btApagado ? BleEstado.bluetoothApagado : BleEstado.escaneando);
   }
 
   @override
   Future<void> detenerEscaneo() async {
-    if (!_activo) {
-      _emitir(BleEstado.inactivo);
-      return;
-    }
     _activo = false;
-    await _rangingSub?.cancel();
-    await _btSub?.cancel();
+    _turno++;
+    final subs = [_rangingSub, _btSub, _authSub];
     _rangingSub = null;
     _btSub = null;
+    _authSub = null;
+    // Antes de esperar: si alguien reinicia mientras tanto, este estado no
+    // debe pisar el nuevo.
     _emitir(BleEstado.inactivo);
+    await Future.wait([for (final s in subs) ?s?.cancel()]);
   }
 
   @override
   Future<bool> reintentarPermisos() async {
-    if (kDebugMode) {
-      debugPrint('[IbeaconCoreLocation] reintentarPermisos()');
+    _log('reintentarPermisos()');
+    if (!_activo) {
+      await iniciarEscaneo();
+    } else {
+      await _revisarPermiso(_turno, pedir: true);
     }
-    try {
-      await flutterBeacon.requestAuthorization;
-      final tras = await flutterBeacon.authorizationStatus;
-      final ok = tras == AuthorizationStatus.allowed ||
-          tras == AuthorizationStatus.always ||
-          tras == AuthorizationStatus.whenInUse;
-      if (ok && !_activo) {
-        await iniciarEscaneo();
+    if (_estadoActual == BleEstado.solicitandoPermisos) {
+      // El diálogo del sistema está abierto: esperar la respuesta.
+      await estadoStream.firstWhere(
+        (e) => e != BleEstado.solicitandoPermisos,
+        orElse: () => BleEstado.inactivo,
+      );
+    } else if (_estadoActual == BleEstado.permisosNegados) {
+      // iOS solo pregunta una vez; después hay que cambiarlo en Ajustes.
+      try {
+        await flutterBeacon.openApplicationSettings;
+      } catch (e) {
+        debugPrint('[IbeaconCoreLocation] no se pudo abrir Ajustes: $e');
       }
-      return ok;
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[IbeaconCoreLocation] reintentarPermisos error: $e');
-      }
-      return false;
     }
+    return _estadoActual == BleEstado.escaneando ||
+        _estadoActual == BleEstado.bluetoothApagado;
+  }
+
+  void _log(String mensaje) {
+    if (kDebugMode) debugPrint('[IbeaconCoreLocation] $mensaje');
   }
 
   // ─── Procesamiento de ranging ─────────────────────────────────────────────

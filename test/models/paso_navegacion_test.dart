@@ -114,32 +114,38 @@ void main() {
     });
   });
 
-  group('PasoNavegacion.pasoDeSegmento', () {
-    // Pasos: [0] segmentos 0–1, [1] segmentos 2–3, [2] llegada (inicio 4).
-    final pasos = PasoNavegacion.generarDesdeRuta([
-      n('A', 0, 0),
-      n('B', 2, 0),
-      n('C', 4, 0),
-      n('D', 4, 3),
-      n('E', 4, 6),
-    ]);
+  group('locución (texto para la voz)', () {
+    List<String> voz(List<Nodo> ruta) =>
+        [for (final p in PasoNavegacion.generarDesdeRuta(ruta)) p.locucion];
 
-    test('los segmentos de un tramo fusionado caen en el mismo paso', () {
-      expect(PasoNavegacion.pasoDeSegmento(pasos, 0), 0);
-      expect(PasoNavegacion.pasoDeSegmento(pasos, 1), 0);
-      expect(PasoNavegacion.pasoDeSegmento(pasos, 2), 1);
-      expect(PasoNavegacion.pasoDeSegmento(pasos, 3), 1);
+    test('frases completas, sin nombres del plano ni "m"', () {
+      expect(
+        voz([
+          n('A', 0, 10),
+          n('B', 14, 10),
+          n('C', 14, 3),
+          n('Lab. de Química (1-109)', 16, 3, tipo: TipoNodo.salon),
+        ]),
+        [
+          'Camina unos 15 metros.',
+          'Gira a la izquierda y camina unos 7 metros.',
+          'Llegaste. Tu destino está a tu derecha.',
+        ],
+      );
     });
 
-    test('con el giro final fundido, su segmento ya es la llegada', () {
-      final conPuerta = PasoNavegacion.generarDesdeRuta([
-        n('A', 0, 10),
-        n('B', 6, 10),
-        n('C', 12, 10),
-        n('S', 12, 8, tipo: TipoNodo.salon),
-      ]);
-      expect(PasoNavegacion.pasoDeSegmento(conPuerta, 1), 0);
-      expect(PasoNavegacion.pasoDeSegmento(conPuerta, 2), 1);
+    test('un tramo de menos de 1,5 m son "unos pasos"', () {
+      expect(voz([n('A', 0, 0), n('B', 0.8, 0)]),
+          ['Camina unos pasos.', 'Llegaste a tu destino.']);
+    });
+
+    test('giros leves, cerrados y media vuelta', () {
+      String giro(double x, double y) =>
+          voz([n('A', 0, 0), n('B', 10, 0), n('C', 10 + x, y)])[1];
+      expect(giro(5, 5), 'Gira un poco a la derecha y camina unos 7 metros.');
+      expect(giro(-5, -5),
+          'Haz un giro cerrado a la izquierda y camina unos 7 metros.');
+      expect(giro(-5, 0), 'Da media vuelta y camina unos 5 metros.');
     });
   });
 }

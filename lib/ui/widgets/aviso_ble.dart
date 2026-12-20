@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../services/ble_service.dart' show BleEstado;
 
 /// Título y explicación del diálogo que se muestra cuando algo impide
@@ -6,10 +8,15 @@ import '../../services/ble_service.dart' show BleEstado;
     switch (estado) {
       BleEstado.permisosNegados => (
           titulo: 'Activa los permisos',
-          mensaje: 'UTP-Guide necesita los permisos de Bluetooth '
-              '(Dispositivos cercanos) y de Ubicación precisa para detectar las balizas y calcular '
-              'tu posición dentro del edificio. Actívalos en Ajustes del '
-              'sistema → Apps → UTP Guide → Permisos.',
+          mensaje: defaultTargetPlatform == TargetPlatform.iOS
+              ? 'UTP-Guide necesita tu ubicación para detectar las balizas y '
+                  'calcular tu posición dentro del edificio. En Ajustes → '
+                  'UTP Guide → Ubicación, elige "Al usar la app" y deja '
+                  'activada la ubicación exacta.'
+              : 'UTP-Guide necesita los permisos de Bluetooth (Dispositivos '
+                  'cercanos) y de Ubicación precisa para detectar las balizas '
+                  'y calcular tu posición dentro del edificio. Actívalos en '
+                  'Ajustes del sistema → Apps → UTP Guide → Permisos.',
         ),
       BleEstado.bluetoothApagado => (
           titulo: 'Activa el Bluetooth',

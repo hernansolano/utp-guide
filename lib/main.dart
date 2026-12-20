@@ -187,6 +187,7 @@ final _router = GoRouter(
         darkModeNotifier: darkModeNotifier,
         accesibleSoloRutasNotifier: accesibleSoloRutasNotifier,
         vozHabilitadaNotifier: vozHabilitadaNotifier,
+        ttsService: _ttsService,
         textoGrandeNotifier: textoGrandeNotifier,
         modoSimulacionNotifier: modoSimulacionNotifier,
         snapHabilitadoNotifier: snapHabilitadoNotifier,
@@ -220,6 +221,7 @@ final _router = GoRouter(
           positioningService: _positioningService,
           beaconRepository: _beaconRepository,
           grafoRepository: _grafoRepository,
+          calibracion: calibracionNotifier,
           repository: _measurementRepository,
           tester: extra?['tester'] as String? ?? 'desconocido',
         );

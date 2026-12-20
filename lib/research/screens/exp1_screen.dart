@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../models/beacon_reading.dart';
@@ -102,6 +103,7 @@ class _Exp1ScreenState extends State<Exp1Screen> {
           'distancia_m': _distancia,
           'beacon_minor': _minor,
           'momento': _momento,
+          'plataforma': defaultTargetPlatform.name,
           'rssi_mean': _stats.rssiMean,
           'rssi_std': _stats.rssiStdDev,
           'rssi_min': _stats.rssiMin,

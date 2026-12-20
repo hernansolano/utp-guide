@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -25,7 +26,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * Canal `utp_guide/tts`:
  * - `configurar` {velocidad, tono, volumen} → idioma elegido (String) o null si no
  *   hay voz en español.
- * - `hablar` {texto} → true si quedó encolado. Interrumpe la locución anterior.
+ * - `voces` → lista de las voces en español instaladas ({id, idioma, calidad,
+ *   sinConexion, predeterminada}); quién es la mejor lo decide `TtsService`.
+ * - `hablar` {texto, voz} → true si quedó encolado. Interrumpe la locución
+ *   anterior. Con `voz` null (o ya desinstalada) elige el motor por idioma.
  * - `detener` → null.
  */
 class TtsChannel(private val context: Context, messenger: BinaryMessenger) :
@@ -121,9 +125,11 @@ class TtsChannel(private val context: Context, messenger: BinaryMessenger) :
                 motor.setPitch(tono)
                 result.success(elegirIdioma(motor))
             }
+            "voces" -> result.success(listarVoces(motor))
             "hablar" -> {
                 val texto = call.argument<String>("texto").orEmpty()
                 if (texto.isBlank()) return result.success(false)
+                aplicarVoz(motor, call.argument<String>("voz"))
                 pedirFoco()
                 val params = Bundle().apply {
                     putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volumen)
@@ -163,9 +169,66 @@ class TtsChannel(private val context: Context, messenger: BinaryMessenger) :
         return null
     }
 
+    /** Voces del motor. Algunos motores devuelven null o lanzan al listarlas. */
+    private fun vocesDe(motor: TextToSpeech): Collection<Voice> =
+        try {
+            motor.voices ?: emptyList()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "El motor no pudo listar sus voces", e)
+            emptyList()
+        }
+
+    /**
+     * Voces en español instaladas. Se omiten los alias de Google como
+     * `es-US-language`: no son una voz concreta, sino "la que toque" para ese
+     * idioma, que repite otra de la lista y puede resolverse por internet.
+     */
+    private fun listarVoces(motor: TextToSpeech): List<Map<String, Any?>> {
+        val porDefecto = try {
+            motor.defaultVoice?.name
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "El motor no informó su voz por defecto", e)
+            null
+        }
+        return vocesDe(motor)
+            .filter { v ->
+                v.locale.language in setOf("es", "spa") &&
+                    !v.name.endsWith("-language") &&
+                    v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+            }
+            .map { v ->
+                mapOf(
+                    "id" to v.name,
+                    "idioma" to v.locale.toLanguageTag(),
+                    "calidad" to when {
+                        v.quality >= Voice.QUALITY_VERY_HIGH -> 3
+                        v.quality >= Voice.QUALITY_HIGH -> 2
+                        else -> 1
+                    },
+                    "sinConexion" to !v.isNetworkConnectionRequired,
+                    "predeterminada" to (v.name == porDefecto),
+                )
+            }
+    }
+
+    /** Voz aplicada al motor; evita volver a buscarla en cada frase. */
+    private var vozAplicada: String? = null
+
+    private fun aplicarVoz(motor: TextToSpeech, id: String?) {
+        if (id == vozAplicada) return
+        val voz = id?.let { vocesDe(motor).firstOrNull { v -> v.name == it } }
+        if (voz != null && motor.setVoice(voz) == TextToSpeech.SUCCESS) {
+            vozAplicada = id
+        } else {
+            vozAplicada = null
+            elegirIdioma(motor)
+        }
+    }
+
     private fun responderSinMotor(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "configurar" -> result.success(null)
+            "voces" -> result.success(emptyList<Any>())
             "hablar" -> result.success(false)
             "detener" -> result.success(null)
             else -> result.notImplemented()

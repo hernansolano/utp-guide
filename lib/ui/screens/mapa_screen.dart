@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +15,7 @@ import '../../models/tipo_nodo.dart';
 import '../../services/ble_service.dart';
 import '../../services/positioning_service.dart';
 import '../../services/routing_service.dart';
+import '../../services/seguimiento_ruta.dart';
 import '../../services/traza_service.dart';
 import '../../services/tts_service.dart';
 import '../theme/app_theme.dart';
@@ -64,9 +64,12 @@ class MapaScreen extends StatefulWidget {
 }
 
 class _MapaScreenState extends State<MapaScreen> {
-  List<Nodo> _ruta = [];
-  List<PasoNavegacion> _pasos = [];
-  int _pasoActualIndice = 0;
+  /// Ruta vigente y avance del usuario sobre ella.
+  SeguimientoRuta _seguimiento = SeguimientoRuta(const []);
+  List<Nodo> get _ruta => _seguimiento.ruta;
+  List<PasoNavegacion> get _pasos => _seguimiento.pasos;
+  int get _pasoActualIndice => _seguimiento.pasoActual;
+
   String? _error;
   bool _cargando = true;
   bool _recalculandoRuta = false;
@@ -105,16 +108,21 @@ class _MapaScreenState extends State<MapaScreen> {
   int _tokenRecalculo = 0;
 
   /// Nodo de origen actual de la ruta. `null` hasta tener la primera
-  /// posición BLE → la ruta arranca desde la entrada como fallback. Una
-  /// vez que llega posición, se setea al nodo más cercano al usuario y la
-  /// ruta se re-enruta desde ahí.
+  /// posición BLE → la ruta arranca desde la entrada como fallback. Con la
+  /// primera posición pasa a ser el nodo más cercano al usuario, y después
+  /// solo cambia si se desvía de la ruta.
   String? _origenActualId;
 
-  /// Throttle del re-enrutado: el nodo más cercano se chequea como mucho
-  /// cada [_msEntreChequeosOrigen] ms (las lecturas llegan a 6-10 Hz, no
-  /// queremos recomputar A* en cada una).
-  DateTime _ultimoChequeoOrigen = DateTime.fromMillisecondsSinceEpoch(0);
-  static const _msEntreChequeosOrigen = 600;
+  /// El desvío tiene que durar esto antes de calcular otra ruta: un salto
+  /// suelto de la señal no cuenta.
+  static const _esperaDesvio = Duration(seconds: 2);
+
+  /// Hora de la primera posición del desvío en curso, o null.
+  DateTime? _desviadoDesde;
+
+  /// True mientras se calcula la ruta desde una posición, para no pedir
+  /// otra con cada lectura que llega entretanto.
+  bool _reenrutando = false;
 
   StreamSubscription<Position?>? _posicionSub;
   StreamSubscription<BleEstado>? _estadoBleSub;
@@ -208,10 +216,10 @@ class _MapaScreenState extends State<MapaScreen> {
     final rutaNueva = _ruta.isEmpty || perfil != _perfilActual;
     setState(() {
       _perfilActual = perfil;
-      _ruta = ruta;
-      if (rutaNueva) _distanciaInicial = _largoDe(ruta);
-      _pasos = PasoNavegacion.generarDesdeRuta(ruta);
-      _pasoActualIndice = 0;
+      _seguimiento = SeguimientoRuta(ruta);
+      final pos = _posicionUsuarioNotifier.value;
+      if (pos != null) _seguimiento.actualizar(pos.x, pos.y);
+      if (rutaNueva) _distanciaInicial = _seguimiento.largo;
     });
 
     if (encuadrar) {
@@ -231,9 +239,15 @@ class _MapaScreenState extends State<MapaScreen> {
 
     setState(() => _recalculandoRuta = true);
     try {
-      // Re-enruta con el mismo origen actual (posición o entrada) pero el
-      // nuevo perfil. Si falla (sin ruta accesible), `_recalcularRuta`
-      // lanza sin tocar `_perfilActual` → se conserva la ruta anterior.
+      // Sale desde donde está el usuario ahora (o desde la entrada, sin
+      // posición). Si falla (sin ruta accesible), `_recalcularRuta` lanza
+      // sin tocar `_perfilActual` → se conserva la ruta anterior.
+      final pos = _posicionUsuarioNotifier.value;
+      if (pos != null) {
+        final nodo = await widget.routingService.nodoMasCercano(pos.x, pos.y);
+        if (!mounted) return;
+        _origenActualId = nodo.id;
+      }
       await _recalcularRuta(perfil: nuevoPerfil);
       if (mounted) setState(() => _recalculandoRuta = false);
     } catch (e) {
@@ -283,52 +297,67 @@ class _MapaScreenState extends State<MapaScreen> {
       _posicionUsuarioNotifier.value = pos;
       _beaconsActivosNotifier.value = widget.positioningService.beaconsActivos;
 
-      // Re-enrutar desde la posición real del usuario (throttled).
-      _quizasReenrutar(pos);
+      if (pos == null || _ruta.isEmpty) return;
 
-      // El paso actual cambia con baja frecuencia (al cruzar un nodo).
+      // Con la primera posición se arma la ruta desde el usuario; los pasos
+      // de la que sale de la entrada no le sirven.
+      if (_origenActualId == null) {
+        _reenrutarDesde(pos);
+        return;
+      }
+
+      // El paso actual cambia con baja frecuencia (al acercarse a un giro).
       // Solo setState cuando realmente cambia, para que la navigation
       // card se actualice sin rebuild en cada lectura.
-      final nuevoIndice = _calcularPasoActual(pos);
-      if (nuevoIndice != _pasoActualIndice) {
-        setState(() => _pasoActualIndice = nuevoIndice);
-        if (widget.vozHabilitadaNotifier.value &&
-            _pasos.isNotEmpty &&
-            nuevoIndice < _pasos.length) {
-          widget.ttsService.hablar(_pasos[nuevoIndice].instruccion);
-        }
+      final pasoAnterior = _pasoActualIndice;
+      _seguimiento.actualizar(pos.x, pos.y);
+      if (_pasoActualIndice != pasoAnterior) {
+        setState(() {});
+        _anunciarPaso();
       }
+      _revisarDesvio(pos);
     });
 
     widget.positioningService.iniciar();
   }
 
-  /// Si pasó suficiente tiempo desde el último chequeo, busca el nodo más
-  /// cercano a la posición y re-enruta si el origen cambió. Throttled para
-  /// no recomputar A* en cada lectura BLE (6-10 Hz).
-  void _quizasReenrutar(Position? pos) {
-    if (pos == null) return;
-    final ahora = DateTime.now();
-    if (ahora.difference(_ultimoChequeoOrigen).inMilliseconds <
-        _msEntreChequeosOrigen) {
-      return;
-    }
-    _ultimoChequeoOrigen = ahora;
-    _actualizarOrigenSiCambio(pos);
+  void _anunciarPaso() {
+    if (!widget.vozHabilitadaNotifier.value || _pasos.isEmpty) return;
+    widget.ttsService.hablar(_pasos[_pasoActualIndice].locucion);
   }
 
-  /// Resuelve el nodo del grafo más cercano a [pos]; si difiere del origen
-  /// vigente, lo actualiza y re-enruta desde ahí (sin re-encuadrar). Fire-
-  /// and-forget: el token de `_recalcularRuta` descarta resultados viejos.
-  Future<void> _actualizarOrigenSiCambio(Position pos) async {
-    final nodo = await widget.routingService.nodoMasCercano(pos.x, pos.y);
-    if (!mounted || nodo.id == _origenActualId) return;
-    _origenActualId = nodo.id;
+  /// Calcula otra ruta cuando el usuario lleva [_esperaDesvio] lejos de la
+  /// suya. Mientras la sigue, la ruta no se toca.
+  void _revisarDesvio(Position pos) {
+    if (!_seguimiento.desviado) {
+      _desviadoDesde = null;
+      return;
+    }
+    final desde = _desviadoDesde ??= pos.timestamp;
+    if (pos.timestamp.difference(desde) >= _esperaDesvio) _reenrutarDesde(pos);
+  }
+
+  /// Re-enruta desde el nodo del grafo más cercano a [pos] (sin
+  /// re-encuadrar) y anuncia por dónde seguir. Si tras un desvío ese nodo ya
+  /// es parte de la ruta, se conserva: el usuario está a un lado, no en otro
+  /// camino.
+  Future<void> _reenrutarDesde(Position pos) async {
+    if (_reenrutando || _recalculandoRuta) return;
+    _reenrutando = true;
     try {
+      final primera = _origenActualId == null;
+      final nodo = await widget.routingService.nodoMasCercano(pos.x, pos.y);
+      if (!mounted) return;
+      if (!primera && _ruta.any((n) => n.id == nodo.id)) return;
+      _origenActualId = nodo.id;
+      _desviadoDesde = null;
       await _recalcularRuta(perfil: _perfilActual);
+      if (mounted) _anunciarPaso();
     } catch (e) {
       // Grafo conexo: no debería fallar. Si pasa, conservamos la ruta.
-      debugPrint('[MapaScreen] re-ruteo desde ${nodo.id} falló: $e');
+      debugPrint('[MapaScreen] el re-ruteo falló: $e');
+    } finally {
+      _reenrutando = false;
     }
   }
 
@@ -400,55 +429,6 @@ class _MapaScreenState extends State<MapaScreen> {
     }
   }
 
-  // ─── Cálculo del paso actual ─────────────────────────────────────────────
-
-  int _calcularPasoActual(Position? pos) {
-    if (pos == null || _ruta.length < 2 || _pasos.isEmpty) return 0;
-
-    final destino = _ruta.last;
-    final distAlDestino = sqrt(
-      pow(pos.x - destino.x, 2) + pow(pos.y - destino.y, 2),
-    );
-    if (distAlDestino < 1.0) return _pasos.length - 1;
-
-    double minDist = double.infinity;
-    int mejorSegmento = 0;
-    for (int i = 0; i < _ruta.length - 1; i++) {
-      final dist = _distanciaPuntoASegmento(
-        pos.x,
-        pos.y,
-        _ruta[i].x,
-        _ruta[i].y,
-        _ruta[i + 1].x,
-        _ruta[i + 1].y,
-      );
-      if (dist < minDist) {
-        minDist = dist;
-        mejorSegmento = i;
-      }
-    }
-    // Un paso puede abarcar varios segmentos (tramos rectos fusionados).
-    return PasoNavegacion.pasoDeSegmento(_pasos, mejorSegmento);
-  }
-
-  double _distanciaPuntoASegmento(
-    double px,
-    double py,
-    double ax,
-    double ay,
-    double bx,
-    double by,
-  ) {
-    final dx = bx - ax;
-    final dy = by - ay;
-    final len2 = dx * dx + dy * dy;
-    if (len2 == 0) return sqrt(pow(px - ax, 2) + pow(py - ay, 2));
-    final t = (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0);
-    final cx = ax + t * dx;
-    final cy = ay + t * dy;
-    return sqrt(pow(px - cx, 2) + pow(py - cy, 2));
-  }
-
   // ─── Bottom sheet con la lista de pasos ────────────────────────────────────
 
   void _mostrarBottomSheetPasos() {
@@ -463,7 +443,7 @@ class _MapaScreenState extends State<MapaScreen> {
       builder: (sheetContext) => _PasosBottomSheet(
         pasos: _pasos,
         indiceActual: _pasoActualIndice,
-        distanciaTotal: _distanciaRuta(),
+        distanciaTotal: _seguimiento.largo,
       ),
     );
   }
@@ -482,47 +462,6 @@ class _MapaScreenState extends State<MapaScreen> {
   }
 
   // ─── Distancia y tiempo de la ruta ─────────────────────────────────────────
-
-  double _distanciaRuta() => _largoDe(_ruta);
-
-  static double _largoDe(List<Nodo> ruta) {
-    double total = 0;
-    for (int i = 0; i < ruta.length - 1; i++) {
-      final dx = ruta[i + 1].x - ruta[i].x;
-      final dy = ruta[i + 1].y - ruta[i].y;
-      total += sqrt(dx * dx + dy * dy);
-    }
-    return total;
-  }
-
-  /// Metros que faltan: desde la proyección del usuario sobre la ruta hasta
-  /// el destino. Sin posición, la ruta completa.
-  double _distanciaRestante(Position? pos) {
-    if (pos == null || _ruta.length < 2) return _distanciaRuta();
-    var mejorD = double.infinity;
-    var restante = _distanciaRuta();
-    var acumulado = 0.0;
-    for (int i = 0; i < _ruta.length - 1; i++) {
-      final a = _ruta[i];
-      final b = _ruta[i + 1];
-      final dx = b.x - a.x;
-      final dy = b.y - a.y;
-      final largo = sqrt(dx * dx + dy * dy);
-      final l2 = largo * largo;
-      final t = l2 == 0
-          ? 0.0
-          : (((pos.x - a.x) * dx + (pos.y - a.y) * dy) / l2).clamp(0.0, 1.0);
-      final px = a.x + t * dx;
-      final py = a.y + t * dy;
-      final d = sqrt(pow(pos.x - px, 2) + pow(pos.y - py, 2));
-      if (d < mejorD) {
-        mejorD = d;
-        restante = _distanciaRuta() - acumulado - t * largo;
-      }
-      acumulado += largo;
-    }
-    return max(restante, 0);
-  }
 
   String _formatearDistancia(double metros) {
     if (metros < 1) return '< 1 m';
@@ -603,7 +542,6 @@ class _MapaScreenState extends State<MapaScreen> {
     }
 
     final mapaSize = _mapaSize!;
-    final dist = _distanciaRuta();
 
     return Scaffold(
       backgroundColor: colors.bgMuted,
@@ -660,11 +598,14 @@ class _MapaScreenState extends State<MapaScreen> {
                   top: MediaQuery.of(context).padding.top + 12,
                   left: 20,
                   right: 20,
-                  child: _buildDestinationPill(
-                    context,
-                    colors,
-                    nombreDestino,
-                    dist,
+                  child: ValueListenableBuilder<Position?>(
+                    valueListenable: _posicionUsuarioNotifier,
+                    builder: (_, _, _) => _buildDestinationPill(
+                      context,
+                      colors,
+                      nombreDestino,
+                      _seguimiento.restante,
+                    ),
                   ),
                 ),
 
@@ -800,7 +741,7 @@ class _MapaScreenState extends State<MapaScreen> {
           ),
           _pillIconButton(Icons.volume_up_rounded, () {
             if (_pasos.isNotEmpty && _pasoActualIndice < _pasos.length) {
-              widget.ttsService.hablar(_pasos[_pasoActualIndice].instruccion);
+              widget.ttsService.hablar(_pasos[_pasoActualIndice].locucion);
             }
           }, Colors.white),
           const SizedBox(width: 4),
@@ -924,10 +865,9 @@ class _MapaScreenState extends State<MapaScreen> {
     if (esLlegada) {
       subtitulo = '¡Has llegado!';
     } else if (posUsuario != null) {
-      final restante = _distanciaRestante(posUsuario);
       subtitulo =
           'Paso ${_pasoActualIndice + 1} de ${_pasos.length}'
-          ' · faltan ${_formatearDistancia(restante)}';
+          ' · faltan ${_formatearDistancia(_seguimiento.restante)}';
     } else {
       subtitulo = paso != null && _pasos.length > 1
           ? 'Paso ${_pasoActualIndice + 1} de ${_pasos.length}'
@@ -938,7 +878,7 @@ class _MapaScreenState extends State<MapaScreen> {
     final progreso = esLlegada
         ? 1.0
         : _distanciaInicial > 0
-        ? (1 - _distanciaRestante(posUsuario) / _distanciaInicial).clamp(
+        ? (1 - _seguimiento.restante / _distanciaInicial).clamp(
             0.0,
             1.0,
           )

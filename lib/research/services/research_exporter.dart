@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui' show Rect;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/measurement_session.dart';
@@ -19,8 +20,8 @@ class ResearchExporter {
       List<MeasurementSession> sesiones, ExperimentType tipo,
       {Rect? sharePositionOrigin}) async {
     final (csv, filas) = tipo == ExperimentType.exp1Propagacion
-        ? _csvExp1(sesiones)
-        : _csvExp2(sesiones);
+        ? csvExp1(sesiones)
+        : csvExp2(sesiones);
 
     final dir = await getTemporaryDirectory();
     final nombre = '${tipo.codigo.toLowerCase()}_utpguide_jic.csv';
@@ -37,9 +38,11 @@ class ResearchExporter {
   }
 
   /// EXP1: una fila por muestra de RSSI a una distancia conocida.
-  (String, int) _csvExp1(List<MeasurementSession> sesiones) {
+  @visibleForTesting
+  (String, int) csvExp1(List<MeasurementSession> sesiones) {
     final sb = StringBuffer(
-        'session_id,tester,distancia_m,beacon_minor,momento,sample_num,rssi_dbm,timestamp\n');
+        'session_id,tester,distancia_m,beacon_minor,momento,sample_num,rssi_dbm,timestamp,'
+        'plataforma\n');
     var filas = 0;
     for (final s in sesiones.where((s) => s.tipo == ExperimentType.exp1Propagacion)) {
       final dist = s.metadata['distancia_m'] ?? '';
@@ -48,7 +51,8 @@ class ResearchExporter {
       for (var i = 0; i < s.muestras.length; i++) {
         final m = s.muestras[i];
         sb.writeln('${s.id},${_csv(s.tester)},$dist,$minor,$momento,'
-            '${i + 1},${m.valores['rssi'] ?? ''},${m.timestamp.toIso8601String()}');
+            '${i + 1},${m.valores['rssi'] ?? ''},${m.timestamp.toIso8601String()},'
+            '${s.metadata['plataforma'] ?? ''}');
         filas++;
       }
     }
@@ -56,16 +60,37 @@ class ResearchExporter {
   }
 
   /// EXP2: una fila por (muestra × algoritmo) con su error de posición.
-  (String, int) _csvExp2(List<MeasurementSession> sesiones) {
+  ///
+  /// Las columnas desde `beacon_minor` se agregaron en la versión 2: con el
+  /// RSSI crudo y la calibración se puede rehacer el cálculo fuera de la
+  /// app. En las sesiones anteriores van vacías las que no se guardaron.
+  @visibleForTesting
+  (String, int) csvExp2(List<MeasurementSession> sesiones) {
     final sb = StringBuffer(
         'session_id,tester,punto_id,real_x,real_y,layout,sample_num,'
-        'algoritmo,est_x,est_y,error_m,timestamp\n');
+        'algoritmo,est_x,est_y,error_m,timestamp,'
+        'beacon_minor,rssi_dbm,tx_power_dbm,n,expiracion_s,'
+        'ventana_lecturas,kalman_q,kalman_r,plataforma,version_algoritmos\n');
     var filas = 0;
     for (final s in sesiones.where((s) => s.tipo == ExperimentType.exp2Comparacion)) {
       final p = s.metadata['punto_id'] ?? '';
       final rx = s.metadata['real_x'] ?? '';
       final ry = s.metadata['real_y'] ?? '';
       final layout = s.metadata['layout'] ?? '';
+      final txPorBaliza = (s.metadata['tx_power_dbm'] as Map?) ?? const {};
+      final calibracion = [
+        for (final clave in const [
+          'n',
+          'expiracion_s',
+          'ventana_lecturas',
+          'kalman_q',
+          'kalman_r',
+          'plataforma',
+        ])
+          s.metadata[clave] ?? '',
+        // Las sesiones de la JIC no guardaban la versión.
+        s.metadata['version_algoritmos'] ?? 1,
+      ].join(',');
       for (var i = 0; i < s.muestras.length; i++) {
         final m = s.muestras[i];
         final estimaciones = (m.valores['estimaciones'] as Map?) ?? const {};
@@ -73,7 +98,9 @@ class ResearchExporter {
           final em = e as Map;
           sb.writeln('${s.id},${_csv(s.tester)},$p,$rx,$ry,${_csv('$layout')},'
               '${i + 1},${_csv('$algo')},${em['x'] ?? ''},${em['y'] ?? ''},'
-              '${em['error'] ?? ''},${m.timestamp.toIso8601String()}');
+              '${em['error'] ?? ''},${m.timestamp.toIso8601String()},'
+              '${m.valores['minor'] ?? ''},${m.valores['rssi'] ?? ''},'
+              '${txPorBaliza['${m.valores['minor']}'] ?? ''},$calibracion');
           filas++;
         });
       }

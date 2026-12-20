@@ -23,7 +23,10 @@ import UIKit
 ///
 /// Reemplaza a flutter_tts. Mismo canal y métodos que `TtsChannel.kt`:
 /// - `configurar` {velocidad, tono, volumen} → idioma elegido o nil.
-/// - `hablar` {texto} → true si quedó encolado (interrumpe la locución anterior).
+/// - `voces` → voces en español instaladas ({id, nombre, idioma, calidad,
+///   sinConexion, predeterminada}); quién es la mejor lo decide `TtsService`.
+/// - `hablar` {texto, voz} → true si quedó encolado (interrumpe la locución
+///   anterior). Sin `voz`, o si ya no está instalada, usa la del idioma.
 /// - `detener` → nil.
 ///
 /// La sesión de audio usa el modo de indicaciones de voz: baja el volumen de
@@ -54,6 +57,8 @@ final class TtsChannel: NSObject, FlutterPlugin, AVSpeechSynthesizerDelegate {
       volumen = Float(args["volumen"] as? Double ?? 1.0)
       voz = TtsChannel.elegirVoz()
       result(voz?.language)
+    case "voces":
+      result(TtsChannel.listarVoces())
     case "hablar":
       let texto = (args["texto"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       guard !texto.isEmpty else {
@@ -63,7 +68,8 @@ final class TtsChannel: NSObject, FlutterPlugin, AVSpeechSynthesizerDelegate {
       if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
       activarSesion()
       let u = AVSpeechUtterance(string: texto)
-      u.voice = voz
+      u.voice =
+        (args["voz"] as? String).flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? voz
       // 1.0 = velocidad normal del sistema (AVSpeechUtteranceDefaultSpeechRate).
       u.rate = min(max(AVSpeechUtteranceDefaultSpeechRate * velocidad,
                        AVSpeechUtteranceMinimumSpeechRate),
@@ -87,6 +93,30 @@ final class TtsChannel: NSObject, FlutterPlugin, AVSpeechSynthesizerDelegate {
       if let v = AVSpeechSynthesisVoice(language: codigo) { return v }
     }
     return AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("es") }
+  }
+
+  /// Todas funcionan sin conexión. Se omiten las de Eloquence (sintetizador
+  /// antiguo, muy robótico): iOS las informa con la misma calidad que las
+  /// compactas y podrían salir elegidas.
+  private static func listarVoces() -> [[String: Any]] {
+    let porDefecto = elegirVoz()?.identifier
+    return AVSpeechSynthesisVoice.speechVoices()
+      .filter {
+        $0.language.hasPrefix("es") && !$0.identifier.hasPrefix("com.apple.eloquence")
+      }
+      .map { (v) -> [String: Any] in
+        var calidad = 1
+        if v.quality == .enhanced { calidad = 2 }
+        if #available(iOS 16.0, *), v.quality == .premium { calidad = 3 }
+        return [
+          "id": v.identifier,
+          "nombre": v.name,
+          "idioma": v.language,
+          "calidad": calidad,
+          "sinConexion": true,
+          "predeterminada": v.identifier == porDefecto,
+        ]
+      }
   }
 
   private func activarSesion() {

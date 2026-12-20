@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/repositories/beacon_repository.dart';
@@ -25,6 +27,10 @@ class Exp2Screen extends StatefulWidget {
   final PositioningService positioningService;
   final BeaconRepository beaconRepository;
   final GrafoRepository grafoRepository;
+
+  /// Calibración vigente, la misma que mueve el punto azul: incluye lo que
+  /// se haya aplicado en `/calibracion` sin reiniciar la app.
+  final ValueListenable<CalibracionPositioning> calibracion;
   final MeasurementRepository repository;
   final String tester;
 
@@ -33,6 +39,7 @@ class Exp2Screen extends StatefulWidget {
     required this.positioningService,
     required this.beaconRepository,
     required this.grafoRepository,
+    required this.calibracion,
     required this.repository,
     required this.tester,
   });
@@ -56,6 +63,10 @@ class _Exp2ScreenState extends State<Exp2Screen> {
   /// major 99) con el mismo minor no deben entrar a los algoritmos.
   int? _major;
   List<PositioningAlgorithm> _algos = [];
+  Map<int, BeaconPos> _balizas = const {};
+
+  /// Calibración con la que se capturó la sesión en pantalla.
+  late CalibracionPositioning _cal;
 
   Position? _real;
   String _layout = _layouts.first;
@@ -85,7 +96,6 @@ class _Exp2ScreenState extends State<Exp2Screen> {
     final dims = await widget.grafoRepository.obtenerDimensionesMapa();
     final svg = await widget.grafoRepository.obtenerMapaSvgPath();
     final piso = await widget.grafoRepository.obtenerPiso();
-    final cal = await widget.beaconRepository.obtenerCalibracion();
     final beacons = await widget.beaconRepository.obtenerTodosLosBeacons();
     final major = await widget.beaconRepository.obtenerMajor();
     final mapa = <int, BeaconPos>{
@@ -97,13 +107,22 @@ class _Exp2ScreenState extends State<Exp2Screen> {
       _svg = svg;
       _piso = piso;
       _major = major;
-      _algos = _construirAlgos(mapa, cal, piso);
+      _balizas = mapa;
     });
   }
 
-  List<PositioningAlgorithm> _construirAlgos(
-          Map<int, BeaconPos> mapa, CalibracionPositioning cal, int piso) =>
-      [CentroideMovil(mapa, cal, piso), CentroideKalman(mapa, cal, piso)];
+  /// Todo lo que hace falta para repetir el cálculo con los RSSI guardados.
+  Map<String, dynamic> _metadataCalibracion() => {
+        'version_algoritmos': versionAlgoritmosExp2,
+        'plataforma': defaultTargetPlatform.name,
+        'n': _cal.nExponentePerdida,
+        'expiracion_s': _cal.expiracionLecturaSegundos,
+        'tx_power_dbm': {
+          for (final MapEntry(key: minor, value: b) in _balizas.entries)
+            '$minor': _cal.txPowerEfectivo(minor, b.txPowerDbm),
+        },
+        for (final a in _algos) ...a.parametros,
+      };
 
   @override
   void dispose() {
@@ -116,8 +135,12 @@ class _Exp2ScreenState extends State<Exp2Screen> {
 
   void _empezar() {
     if (_real == null) return;
+    _cal = widget.calibracion.value;
+    _algos = [
+      CentroideMovil(_balizas, _cal, _piso),
+      CentroideKalman(_balizas, _cal, _piso),
+    ];
     for (final a in _algos) {
-      a.reset();
       _err[a.nombre] = ErrorPosicionStats();
       _estActual[a.nombre] = null;
     }
@@ -185,6 +208,7 @@ class _Exp2ScreenState extends State<Exp2Screen> {
           'real_y': double.parse(_real!.y.toStringAsFixed(3)),
           'layout': _layout,
           'duracion_s': _duracionSeg,
+          ..._metadataCalibracion(),
           for (final a in _algos)
             'error_medio_${a.nombre}': _err[a.nombre]?.errorMedio,
         },

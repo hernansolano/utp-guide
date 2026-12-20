@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../app_config.dart';
+import '../../services/tts_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
+import '../widgets/selector_voz.dart';
 
 /// Pantalla de ajustes.
 ///
@@ -18,6 +20,7 @@ class SettingsScreen extends StatelessWidget {
   final ValueNotifier<bool> darkModeNotifier;
   final ValueNotifier<bool> accesibleSoloRutasNotifier;
   final ValueNotifier<bool> vozHabilitadaNotifier;
+  final TtsService ttsService;
   final ValueNotifier<bool> textoGrandeNotifier;
   final ValueNotifier<bool> modoSimulacionNotifier;
   final ValueNotifier<bool> snapHabilitadoNotifier;
@@ -29,6 +32,7 @@ class SettingsScreen extends StatelessWidget {
     required this.darkModeNotifier,
     required this.accesibleSoloRutasNotifier,
     required this.vozHabilitadaNotifier,
+    required this.ttsService,
     required this.textoGrandeNotifier,
     required this.modoSimulacionNotifier,
     required this.snapHabilitadoNotifier,
@@ -53,6 +57,7 @@ class SettingsScreen extends StatelessWidget {
                 darkModeNotifier,
                 accesibleSoloRutasNotifier,
                 vozHabilitadaNotifier,
+                ttsService.vozElegida,
                 textoGrandeNotifier,
                 modoSimulacionNotifier,
                 snapHabilitadoNotifier,
@@ -100,7 +105,6 @@ class SettingsScreen extends StatelessWidget {
                         value: accesibleSoloRutasNotifier.value,
                         onToggle: () => accesibleSoloRutasNotifier.value =
                             !accesibleSoloRutasNotifier.value,
-                        isLast: true,
                       ),
                       _SettingsRow(
                         icon: Icons.volume_up_rounded,
@@ -110,6 +114,15 @@ class SettingsScreen extends StatelessWidget {
                         value: vozHabilitadaNotifier.value,
                         onToggle: () => vozHabilitadaNotifier.value =
                             !vozHabilitadaNotifier.value,
+                      ),
+                      _SettingsRow(
+                        icon: Icons.record_voice_over_rounded,
+                        title: 'Voz de las indicaciones',
+                        sub: ttsService.vozElegida.value == null
+                            ? 'Automática: la mejor voz instalada.'
+                            : 'Elegida por ti. Toca para cambiarla.',
+                        onTap: () => mostrarSelectorVoz(context, ttsService),
+                        isLast: true,
                       ),
                     ],
                   ),
