@@ -1,16 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- ─── Permisos BLE ──────────────────────────────────────────────────────── -->
-    <!-- Android 12+ (API 31+): permisos de Bluetooth modernos -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation" />
+    <!-- Android 12+ (API 31+): permisos de Bluetooth modernos. Sin
+         "neverForLocation": con ese flag el sistema filtra los iBeacons, y la
+         app sí calcula la ubicación con ellos. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Android < 12 (API ≤ 30): permisos legacy -->
     <uses-permission android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-    <!-- Ubicación requerida para BLE en Android < 12 -->
+    <!-- Ubicación precisa: requerida para recibir balizas en toda versión.
+         COARSE es obligatorio junto a FINE desde Android 12. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 

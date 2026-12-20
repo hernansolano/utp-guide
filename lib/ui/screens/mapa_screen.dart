@@ -19,6 +19,7 @@ import '../../services/routing_service.dart';
 import '../../services/traza_service.dart';
 import '../../services/tts_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/aviso_ble.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/map_view.dart';
 
@@ -91,7 +92,7 @@ class _MapaScreenState extends State<MapaScreen> {
   final ValueNotifier<int> _beaconsActivosNotifier = ValueNotifier<int>(0);
 
   BleEstado _bleEstado = BleEstado.inactivo;
-  bool _dialogoBlePendiente = false;
+  BleEstado? _avisoBleMostrado;
 
   /// Piso del grafo activo (para la posición virtual del modo simulación).
   int _piso = 1;
@@ -270,7 +271,7 @@ class _MapaScreenState extends State<MapaScreen> {
         // reaparecerá. Sin esto, una sola dismissal silenciaba el aviso
         // de por vida en esa pantalla.
         if (estado == BleEstado.escaneando || estado == BleEstado.simulando) {
-          _dialogoBlePendiente = false;
+          _avisoBleMostrado = null;
         }
       });
     });
@@ -332,22 +333,21 @@ class _MapaScreenState extends State<MapaScreen> {
   }
 
   Future<void> _mostrarDialogoBleSiAplica() async {
-    if (_dialogoBlePendiente) return;
-    if (_bleEstado != BleEstado.permisosNegados &&
-        _bleEstado != BleEstado.bluetoothApagado) {
-      return;
-    }
+    // Solo avisa la pantalla visible: las que quedan debajo siguen vivas, y
+    // con otro diálogo abierto tampoco es la ruta actual.
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    final aviso = avisoBle(_bleEstado);
+    if (aviso == null || _avisoBleMostrado == _bleEstado) return;
 
-    _dialogoBlePendiente = true;
+    _avisoBleMostrado = _bleEstado;
     final colors = context.colors;
-    final esPermisos = _bleEstado == BleEstado.permisosNegados;
 
     await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: colors.surface,
         title: Text(
-          esPermisos ? 'Activa los permisos' : 'Activa Bluetooth',
+          aviso.titulo,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -355,13 +355,7 @@ class _MapaScreenState extends State<MapaScreen> {
           ),
         ),
         content: Text(
-          esPermisos
-              ? 'UTP-Guide necesita acceso a Bluetooth para calcular tu '
-                    'posición dentro del edificio. Actívalo en Ajustes del '
-                    'sistema → Apps → UTP Guide → Permisos.'
-              : 'El Bluetooth de tu dispositivo está apagado. Actívalo '
-                    'desde el panel de control rápido para ver tu posición '
-                    'en el mapa.',
+          aviso.mensaje,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             color: colors.fgMuted,
@@ -382,6 +376,8 @@ class _MapaScreenState extends State<MapaScreen> {
         ],
       ),
     );
+    // Pudo aparecer otro problema mientras el diálogo estaba abierto.
+    _mostrarDialogoBleSiAplica();
   }
 
   // ─── Cámara del mapa ──────────────────────────────────────────────────────

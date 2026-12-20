@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
-import 'package:flutter_blue_plus/flutter_blue_plus.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import '../models/advertisement_crudo.dart';
 import '../models/beacon_reading.dart';
 import 'ble_source.dart';
+import 'escaner_ble.dart';
 
 /// Estado del servicio de escaneo BLE.
 ///
@@ -13,7 +13,8 @@ import 'ble_source.dart';
 /// apropiado al usuario en cada caso. Ver
 /// `docs/adr/0004-permisos-runtime.md` para el contexto completo.
 enum BleEstado {
-  /// El servicio no está activo (estado inicial o tras `detenerEscaneo`).
+  /// El servicio no está activo (estado inicial, tras `detenerEscaneo` o
+  /// con la app en segundo plano).
   inactivo,
 
   /// Se están solicitando permisos al usuario.
@@ -27,6 +28,10 @@ enum BleEstado {
   /// pedir al usuario que lo encienda.
   bluetoothApagado,
 
+  /// La ubicación del sistema está apagada: Android no entrega balizas
+  /// aunque los permisos estén concedidos.
+  ubicacionApagada,
+
   /// El escaneo está activo y se están recibiendo (o no) anuncios.
   escaneando,
 
@@ -38,32 +43,54 @@ enum BleEstado {
   error,
 }
 
-/// Escanea anuncios iBeacon continuamente y emite [BeaconReading] por
-/// cada paquete que coincide con el UUID del proyecto.
+/// Escaneo de iBeacons en Android: emite un [BeaconReading] por cada
+/// anuncio recibido con el UUID del proyecto. (En iOS se usa
+/// `IbeaconCoreLocationService`.)
 ///
-/// Antes de iniciar el escaneo, el servicio:
+/// [iniciarEscaneo] solicita los permisos y, con el Bluetooth y la ubicación
+/// encendidos, deja un **escaneo continuo**. Mientras nadie llame a
+/// [detenerEscaneo], el servicio se recupera solo:
 ///
-/// 1. Solicita los permisos requeridos en runtime (Android 12+ necesita
-///    `BLUETOOTH_SCAN` y `BLUETOOTH_CONNECT`; versiones anteriores
-///    necesitan `ACCESS_FINE_LOCATION`; iOS necesita Bluetooth)
-/// 2. Verifica que el adaptador BT esté encendido
-/// 3. Si ambas condiciones se cumplen, arranca el ciclo de escaneo
+/// - **Bluetooth o ubicación apagados:** avisa por [estadoStream] y vuelve
+///   a escanear cuando se encienden.
+/// - **App en segundo plano:** apaga la radio y la reanuda al volver. Al
+///   volver también revisa los permisos, por si se cambiaron en Ajustes.
+/// - **Fallo del escaneo:** reintenta cada [_esperaReintento].
 ///
-/// Si alguna condición falla, el servicio emite el estado correspondiente
-/// vía [estadoStream] y la UI puede reaccionar.
+/// Android silencia sin avisar a las apps que inician más de 5 escaneos en
+/// 30 s, y degrada los que duran demasiado. Por eso todos los inicios pasan
+/// por [_escanear], que respeta un cupo y renueva el escaneo cada
+/// [_duracionEscaneo].
 ///
-/// **UUID configurable:** el UUID que filtra se setea con
-/// [configurarUuidObjetivo]. Si no se llama, se usa el default histórico
-/// del proyecto. `main()` lo llama después de cargar `beacon_config.json`.
-///
-/// **Diagnóstico:** en `kDebugMode`, todo advertisement BLE recibido se
-/// emite también por [advertisementsCrudosStream], incluyendo los
-/// descartados por UUID distinto o formato no iBeacon. La pantalla de
-/// calibración lo consume para mostrar al dev qué emite el simulador.
+/// **Diagnóstico:** mientras alguien escucha [advertisementsCrudosStream]
+/// (la pantalla de calibración) se escanea sin filtro, para mostrar también
+/// los anuncios descartados. El resto del tiempo filtra el sistema por UUID.
 class BleService implements BleSource {
   /// UUID por defecto si nadie llama [configurarUuidObjetivo]. Coincide
   /// con el valor histórico del beacon_config.json del proyecto.
   static const _uuidDefault = '12345678-1234-1234-1234-123456789abc';
+
+  /// Inicios de escaneo permitidos por ventana: uno menos que el límite
+  /// de Android.
+  static const int _maxIniciosPorVentana = 4;
+  static const Duration _ventanaInicios = Duration(seconds: 30);
+
+  /// Cada cuánto se renueva el escaneo. Android pasa a modo oportunista
+  /// (casi sin resultados) los que duran más de 30 min, o 10 min en las
+  /// versiones recientes.
+  static const Duration _duracionEscaneo = Duration(minutes: 8);
+
+  static const Duration _esperaReintento = Duration(seconds: 10);
+
+  /// Android no avisa cuando se enciende la ubicación: hay que consultar.
+  static const Duration _esperaUbicacion = Duration(seconds: 3);
+
+  /// Ni tocando la antena un RSSI real supera los -30 dBm. Android usa 127
+  /// cuando no pudo medirlo, y con ese valor la distancia daría casi cero.
+  static const double _rssiMaxPlausible = -20;
+
+  final EscanerBle _escaner;
+  final DateTime Function() _reloj;
 
   /// UUID del proyecto (lowercase). Mutable para permitir cargar desde
   /// JSON después de construir el servicio.
@@ -71,21 +98,54 @@ class BleService implements BleSource {
 
   final _beaconController = StreamController<BeaconReading>.broadcast();
   final _estadoController = StreamController<BleEstado>.broadcast();
-  final _crudoController = StreamController<AdvertisementCrudo>.broadcast();
-  StreamSubscription<List<ScanResult>>? _scanSub;
-  Timer? _restartTimer;
-  bool _activo = false;
+  late final _crudoController = StreamController<AdvertisementCrudo>.broadcast(
+    onListen: _alPedirDiagnostico,
+  );
+
+  StreamSubscription<AnuncioBle>? _anunciosSub;
+  StreamSubscription<bool>? _adaptadorSub;
+  AppLifecycleListener? _cicloDeVida;
+
+  /// Próxima llamada pendiente a [_escanear]: renovación, reintento o
+  /// espera de cupo. Solo hay una a la vez.
+  Timer? _proximoEscaneo;
+
   BleEstado _estadoActual = BleEstado.inactivo;
 
-  BleService({String? uuidObjetivo})
-      : _uuidObjetivo = (uuidObjetivo ?? _uuidDefault).toLowerCase();
+  /// Alguien llamó a [iniciarEscaneo] y todavía no a [detenerEscaneo].
+  bool _deseado = false;
+  bool _enSegundoPlano = false;
+  bool _adaptadorEncendido = false;
+
+  /// Se le pidió a la radio escanear y todavía no que pare.
+  bool _radioActiva = false;
+
+  /// El escaneo en curso descarta en el sistema los anuncios ajenos.
+  bool _conFiltro = false;
+
+  /// Cambia con cada arranque, pausa o detención. Un arranque que al volver
+  /// de un `await` encuentra otro valor quedó obsoleto y no sigue.
+  int _turno = 0;
+
+  final List<DateTime> _inicios = [];
+
+  BleService({
+    String? uuidObjetivo,
+    EscanerBle? escaner,
+    @visibleForTesting DateTime Function()? reloj,
+  })  : _uuidObjetivo = (uuidObjetivo ?? _uuidDefault).toLowerCase(),
+        _escaner = escaner ?? EscanerFlutterBluePlus(),
+        _reloj = reloj ?? DateTime.now;
 
   /// Cambia el UUID que se acepta como válido. Útil para cargar el
   /// valor real desde `beacon_config.json` después de construir el
   /// servicio (el constructor corre antes que async I/O en main).
   @override
   void configurarUuidObjetivo(String uuid) {
-    _uuidObjetivo = uuid.toLowerCase();
+    final nuevo = uuid.toLowerCase();
+    if (nuevo == _uuidObjetivo) return;
+    _uuidObjetivo = nuevo;
+    if (_radioActiva && _conFiltro) _escanear();
   }
 
   /// UUID activo (lowercase, formato canónico 8-4-4-4-12).
@@ -100,8 +160,8 @@ class BleService implements BleSource {
   @override
   Stream<BleEstado> get estadoStream => _estadoController.stream;
 
-  /// Stream de TODOS los advertisements BLE recibidos, sin filtrar.
-  /// Solo emite en kDebugMode. Ver [BleSource.advertisementsCrudosStream].
+  /// Stream de los advertisements BLE recibidos, sin filtrar.
+  /// Ver [BleSource.advertisementsCrudosStream].
   @override
   Stream<AdvertisementCrudo> get advertisementsCrudosStream =>
       _crudoController.stream;
@@ -111,259 +171,222 @@ class BleService implements BleSource {
   @override
   BleEstado get estadoActual => _estadoActual;
 
-  /// Inicia el ciclo completo: solicita permisos, verifica BT, escanea.
-  ///
-  /// Si los permisos se deniegan o BT está apagado, el servicio emite
-  /// el estado correspondiente y retorna sin lanzar excepción.
+  // ─── Arranque y detención ─────────────────────────────────────────────────
+
   @override
   Future<void> iniciarEscaneo() async {
-    if (_activo) return;
-
-    if (kDebugMode) {
-      debugPrint('[BleService] iniciarEscaneo() — uuid=$_uuidObjetivo');
-    }
-
-    // Paso 1 — permisos
-    _emitir(BleEstado.solicitandoPermisos);
-    final permisosOk = await _solicitarPermisos();
-    if (kDebugMode) {
-      debugPrint('[BleService] permisos OK: $permisosOk');
-    }
-    if (!permisosOk) {
-      _emitir(BleEstado.permisosNegados);
-      return;
-    }
-
-    // Paso 2 — adaptador BT encendido
-    final adapter = await FlutterBluePlus.adapterState.first
-        .timeout(const Duration(seconds: 2), onTimeout: () => BluetoothAdapterState.unknown);
-    if (kDebugMode) {
-      debugPrint('[BleService] adapterState: $adapter');
-    }
-    // En iOS, el primer `startScan` puede disparar el diálogo nativo
-    // de Bluetooth. Si el adaptador todavía aparece como `unauthorized`,
-    // intentamos startScan igual: el SO mostrará el prompt en ese
-    // momento y el adaptador pasará a `on` cuando el usuario apruebe.
-    final adapterListo = adapter == BluetoothAdapterState.on ||
-        (Platform.isIOS && adapter == BluetoothAdapterState.unknown);
-    if (!adapterListo) {
-      _emitir(BleEstado.bluetoothApagado);
-      return;
-    }
-
-    // Paso 3 — arrancar ciclo de escaneo
-    _activo = true;
-    _scanSub = FlutterBluePlus.scanResults.listen(_procesarResultados);
-    _emitir(BleEstado.escaneando);
-    await _iniciarCiclo();
+    if (_deseado) return;
+    _deseado = true;
+    _log('iniciarEscaneo() — uuid=$_uuidObjetivo');
+    _cicloDeVida = AppLifecycleListener(onHide: _pausar, onShow: _reanudar);
+    await _arrancar(pedirPermisos: true);
   }
 
-  /// Fuerza una nueva solicitud de permisos sin detener el escaneo.
-  ///
-  /// Útil cuando la primera solicitud falló (porque el usuario tocó
-  /// "Denegar" o porque el SO no mostró el diálogo) y el dev quiere
-  /// reintentar desde un botón en la UI de calibración.
+  @override
+  Future<void> detenerEscaneo() async {
+    _deseado = false;
+    _enSegundoPlano = false;
+    _cicloDeVida?.dispose();
+    _cicloDeVida = null;
+    _adaptadorSub?.cancel();
+    _adaptadorSub = null;
+    _adaptadorEncendido = false;
+    _emitir(BleEstado.inactivo);
+    await _apagarRadio();
+  }
+
+  /// Vuelve a pedir los permisos. Útil cuando la primera solicitud falló y
+  /// el usuario toca "Reintentar".
   @override
   Future<bool> reintentarPermisos() async {
-    if (kDebugMode) {
-      debugPrint('[BleService] reintentarPermisos()');
-    }
-    final ok = await _solicitarPermisos();
-    if (ok && !_activo) {
-      // Si antes habíamos quedado en "permisosNegados", relanzar el
-      // ciclo completo ahora que sí están concedidos.
-      await iniciarEscaneo();
+    final ok = await _escaner.solicitarPermisos();
+    if (ok && _deseado && _estadoActual == BleEstado.permisosNegados) {
+      await _arrancar(pedirPermisos: false);
     }
     return ok;
   }
 
-  /// Solicita los permisos requeridos según la plataforma y versión.
-  ///
-  /// Android 12+ (API 31+):
-  ///   - `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`
-  /// Android < 12:
-  ///   - `ACCESS_FINE_LOCATION` (Bluetooth requiere ubicación por
-  ///     razones históricas en Google Play Services)
-  /// iOS:
-  ///   - Bluetooth (manejado por NSBluetoothAlwaysUsageDescription en
-  ///     Info.plist; la solicitud aparece automáticamente al iniciar BT)
-  Future<bool> _solicitarPermisos() async {
-    try {
-      if (Platform.isAndroid) {
-        // Solicitar los permisos modernos primero; en versiones viejas
-        // Android los acepta silenciosamente (no hay efecto adverso).
-        final resultados = await [
-          Permission.bluetoothScan,
-          Permission.bluetoothConnect,
-          Permission.locationWhenInUse,
-        ].request();
-        if (kDebugMode) {
-          debugPrint('[BleService] permisos Android: $resultados');
-        }
-
-        // Suficiente con tener scan + connect (en Android 12+) o
-        // location (en Android < 12). El paquete maneja esto bien.
-        final scanOk =
-            resultados[Permission.bluetoothScan]?.isGranted ?? false;
-        final connectOk =
-            resultados[Permission.bluetoothConnect]?.isGranted ?? false;
-        final locationOk =
-            resultados[Permission.locationWhenInUse]?.isGranted ?? false;
-
-        return (scanOk && connectOk) || locationOk;
-      } else if (Platform.isIOS) {
-        // iOS NO dispara el diálogo de Bluetooth desde
-        // `Permission.bluetooth.request()` — solo lo dispara cuando el
-        // CBCentralManager intenta iniciar un scan real
-        // (FlutterBluePlus.startScan). Por eso retornamos true acá y
-        // dejamos que el SO muestre el prompt en el paso 3 de
-        // iniciarEscaneo. NSBluetoothAlwaysUsageDescription tiene que
-        // estar declarado en Info.plist (verificado).
-        return true;
-      }
-      return true; // otras plataformas: asumir OK
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[BleService] _solicitarPermisos error: $e');
-      }
-      return false;
-    }
-  }
-
-  Future<void> _iniciarCiclo() async {
-    if (!_activo) return;
-    try {
-      await FlutterBluePlus.startScan(
-        timeout: const Duration(seconds: 4),
-        continuousUpdates: true,
-      );
-    } catch (e) {
-      debugPrint('[BleService] startScan falló: $e');
-      _emitir(BleEstado.error);
-    }
-    _restartTimer =
-        Timer(const Duration(milliseconds: 4200), _iniciarCiclo);
-  }
-
-  /// Detiene el escaneo y libera recursos.
-  @override
-  Future<void> detenerEscaneo() async {
-    if (!_activo) {
-      _emitir(BleEstado.inactivo);
-      return;
-    }
-    _activo = false;
-    _restartTimer?.cancel();
-    _restartTimer = null;
-    await FlutterBluePlus.stopScan();
-    await _scanSub?.cancel();
-    _scanSub = null;
+  void _pausar() {
+    _enSegundoPlano = true;
     _emitir(BleEstado.inactivo);
+    _apagarRadio();
   }
 
-  void _procesarResultados(List<ScanResult> results) {
-    for (final r in results) {
-      _procesarUnResultado(r);
-    }
+  void _reanudar() {
+    _enSegundoPlano = false;
+    _arrancar(pedirPermisos: false);
   }
 
-  /// Intenta parsear como iBeacon. Si lo es, valida UUID y o bien emite
-  /// un [BeaconReading] (UUID match) o un [AdvertisementCrudo] descartado
-  /// (UUID distinto). Si no es iBeacon, intenta detectar Eddystone y
-  /// reporta como crudo. Si nada match, emite "BLE genérico" en debug.
-  void _procesarUnResultado(ScanResult result) {
-    final mfData = result.advertisementData.manufacturerData[0x004C];
-    final esIBeaconValido =
-        mfData != null && mfData.length >= 23 && mfData[0] == 0x02 && mfData[1] == 0x15;
-
-    if (esIBeaconValido) {
-      _manejarIBeacon(result, mfData);
+  /// Revisa los permisos y deja el escaneo en manos del estado del
+  /// adaptador.
+  Future<void> _arrancar({required bool pedirPermisos}) async {
+    final turno = ++_turno;
+    if (pedirPermisos) _emitir(BleEstado.solicitandoPermisos);
+    final ok = pedirPermisos
+        ? await _escaner.solicitarPermisos()
+        : await _escaner.tienePermisos();
+    if (turno != _turno) return;
+    if (!ok) {
+      _emitir(BleEstado.permisosNegados);
       return;
     }
-
-    // No es iBeacon — chequear Eddystone para informar al usuario que
-    // está usando un formato no soportado.
-    if (_pareceEddystone(result)) {
-      _emitirCrudo(AdvertisementCrudo(
-        deviceId: result.device.remoteId.str,
-        rssi: result.rssi.toDouble(),
-        formato: FormatoBalizaBle.eddystoneUid,
-        aceptado: false,
-        timestamp: DateTime.now(),
-        motivoDescarte: 'Eddystone no soportado · use iBeacon en el simulador',
-      ));
-      return;
-    }
-
-    // BLE genérico — solo emitir en debug para no inundar UI con
-    // dispositivos cercanos (audífonos, teléfonos, etc.).
-    if (kDebugMode) {
-      _emitirCrudo(AdvertisementCrudo(
-        deviceId: result.device.remoteId.str,
-        rssi: result.rssi.toDouble(),
-        formato: FormatoBalizaBle.desconocido,
-        aceptado: false,
-        timestamp: DateTime.now(),
-        motivoDescarte: 'No es iBeacon ni Eddystone',
-      ));
-    }
-  }
-
-  /// Parsea un paquete iBeacon ya validado. Si el UUID coincide con el
-  /// objetivo, emite [BeaconReading]; si no, lo reporta como descartado.
-  void _manejarIBeacon(ScanResult result, List<int> mfData) {
-    final uuid = _parsearUuid(mfData.sublist(2, 18));
-    final major = (mfData[18] << 8) | mfData[19];
-    final minor = (mfData[20] << 8) | mfData[21];
-    final uuidLower = uuid.toLowerCase();
-    final uuidMatch = uuidLower == _uuidObjetivo;
-
-    if (uuidMatch) {
-      if (!_beaconController.isClosed) {
-        _beaconController.add(BeaconReading(
-          minor: minor,
-          major: major,
-          rssi: result.rssi.toDouble(),
-          timestamp: DateTime.now(),
-        ));
-      }
-      _emitirCrudo(AdvertisementCrudo(
-        deviceId: result.device.remoteId.str,
-        rssi: result.rssi.toDouble(),
-        formato: FormatoBalizaBle.iBeacon,
-        uuid: uuidLower,
-        major: major,
-        minor: minor,
-        aceptado: true,
-        timestamp: DateTime.now(),
-      ));
+    if (_adaptadorSub == null) {
+      // Emite el estado actual al suscribirse, y eso dispara el escaneo.
+      _adaptadorSub = _escaner.adaptadorEncendido.listen(
+        _alCambiarAdaptador,
+        onError: (Object e) => _alFallar(e),
+      );
     } else {
-      _emitirCrudo(AdvertisementCrudo(
-        deviceId: result.device.remoteId.str,
-        rssi: result.rssi.toDouble(),
-        formato: FormatoBalizaBle.iBeacon,
-        uuid: uuidLower,
-        major: major,
-        minor: minor,
-        aceptado: false,
-        timestamp: DateTime.now(),
-        motivoDescarte: 'UUID distinto al del proyecto',
-      ));
+      _alCambiarAdaptador(_adaptadorEncendido);
     }
   }
 
-  /// Detecta si el advertisement parece ser Eddystone, buscando el UUID
-  /// de servicio 0xFEAA en cualquier formato (16-bit o 128-bit canónico).
-  bool _pareceEddystone(ScanResult result) {
-    for (final guid in result.advertisementData.serviceData.keys) {
-      final s = guid.str.toLowerCase();
-      if (s.startsWith('feaa') || s.contains('0000feaa-')) return true;
+  void _alCambiarAdaptador(bool encendido) {
+    _log('Bluetooth encendido: $encendido');
+    _adaptadorEncendido = encendido;
+    if (_enSegundoPlano) return; // se revisa al volver
+    if (encendido) {
+      _escanear();
+    } else {
+      _emitir(BleEstado.bluetoothApagado);
+      _apagarRadio();
     }
-    for (final guid in result.advertisementData.serviceUuids) {
-      final s = guid.str.toLowerCase();
-      if (s.startsWith('feaa') || s.contains('0000feaa-')) return true;
+  }
+
+  // ─── Escaneo ──────────────────────────────────────────────────────────────
+
+  /// Inicia el escaneo, o lo renueva si ya había uno. Es el único punto que
+  /// enciende la radio.
+  Future<void> _escanear() async {
+    _proximoEscaneo?.cancel();
+    if (!_deseado || _enSegundoPlano || !_adaptadorEncendido) return;
+    final turno = ++_turno;
+
+    final ubicacion = await _escaner.ubicacionEncendida();
+    if (turno != _turno) return;
+    if (!ubicacion) {
+      if (_estadoActual != BleEstado.ubicacionApagada) {
+        _emitir(BleEstado.ubicacionApagada);
+      }
+      _programarEscaneo(_esperaUbicacion);
+      return;
     }
-    return false;
+
+    final espera = _esperaPorCupo();
+    if (espera > Duration.zero) {
+      _log('cupo de escaneos agotado, se espera $espera');
+      _programarEscaneo(espera);
+      return;
+    }
+
+    _inicios.add(_reloj());
+    _conFiltro = !_crudoController.hasListener;
+    _radioActiva = true;
+    _anunciosSub ??= _escaner.anuncios.listen(
+      _procesarAnuncio,
+      onError: (Object e) => _alFallar(e),
+    );
+    try {
+      await _escaner.iniciar(uuid: _conFiltro ? _uuidObjetivo : null);
+    } catch (e) {
+      if (turno == _turno) _alFallar(e);
+      return;
+    }
+    if (turno != _turno) return;
+    _emitir(BleEstado.escaneando);
+    _programarEscaneo(_duracionEscaneo);
+  }
+
+  /// Cuánto falta para poder iniciar otro escaneo sin que Android lo
+  /// silencie.
+  Duration _esperaPorCupo() {
+    final ahora = _reloj();
+    _inicios.removeWhere((t) => ahora.difference(t) >= _ventanaInicios);
+    if (_inicios.length < _maxIniciosPorVentana) return Duration.zero;
+    return _ventanaInicios - ahora.difference(_inicios.first);
+  }
+
+  void _programarEscaneo(Duration espera) {
+    _proximoEscaneo?.cancel();
+    _proximoEscaneo = Timer(espera, _escanear);
+  }
+
+  void _alFallar(Object error) {
+    debugPrint('[BleService] falló el escaneo, se reintenta: $error');
+    _turno++;
+    _radioActiva = false;
+    _emitir(BleEstado.error);
+    _programarEscaneo(_esperaReintento);
+  }
+
+  Future<void> _apagarRadio() async {
+    _turno++;
+    _proximoEscaneo?.cancel();
+    _anunciosSub?.cancel();
+    _anunciosSub = null;
+    if (!_radioActiva) return;
+    _radioActiva = false;
+    try {
+      await _escaner.detener();
+    } catch (e) {
+      debugPrint('[BleService] no se pudo detener el escaneo: $e');
+    }
+  }
+
+  /// Alguien abrió el diagnóstico: si el escaneo en curso está filtrado,
+  /// se reinicia sin filtro.
+  void _alPedirDiagnostico() {
+    if (_radioActiva && _conFiltro) _escanear();
+  }
+
+  // ─── Procesamiento de anuncios ────────────────────────────────────────────
+
+  /// Emite un [BeaconReading] si es un iBeacon del proyecto y, si alguien
+  /// escucha el diagnóstico, lo reporta con el motivo del descarte.
+  void _procesarAnuncio(AnuncioBle a) {
+    final datos = a.datosApple;
+    final esIBeacon = datos != null &&
+        datos.length >= 23 &&
+        datos[0] == 0x02 &&
+        datos[1] == 0x15;
+    if (!esIBeacon) {
+      _emitirCrudo(
+        a,
+        formato: a.esEddystone
+            ? FormatoBalizaBle.eddystoneUid
+            : FormatoBalizaBle.desconocido,
+        motivoDescarte: a.esEddystone
+            ? 'Eddystone no soportado · use iBeacon en el simulador'
+            : 'No es iBeacon ni Eddystone',
+      );
+      return;
+    }
+
+    final uuid = _parsearUuid(datos.sublist(2, 18));
+    final major = (datos[18] << 8) | datos[19];
+    final minor = (datos[20] << 8) | datos[21];
+    final motivoDescarte = uuid != _uuidObjetivo
+        ? 'UUID distinto al del proyecto'
+        : a.rssi >= _rssiMaxPlausible
+            ? 'RSSI inválido (${a.rssi.toStringAsFixed(0)})'
+            : null;
+
+    if (motivoDescarte == null && !_beaconController.isClosed) {
+      _beaconController.add(BeaconReading(
+        minor: minor,
+        major: major,
+        rssi: a.rssi,
+        timestamp: a.timestamp,
+      ));
+    }
+    _emitirCrudo(
+      a,
+      formato: FormatoBalizaBle.iBeacon,
+      uuid: uuid,
+      major: major,
+      minor: minor,
+      motivoDescarte: motivoDescarte,
+    );
   }
 
   /// Convierte 16 bytes a formato UUID estándar.
@@ -377,13 +400,35 @@ class BleService implements BleSource {
         '${hex.substring(20)}';
   }
 
-  void _emitirCrudo(AdvertisementCrudo a) {
-    if (!_crudoController.isClosed) _crudoController.add(a);
+  void _emitirCrudo(
+    AnuncioBle a, {
+    required FormatoBalizaBle formato,
+    String? uuid,
+    int? major,
+    int? minor,
+    String? motivoDescarte,
+  }) {
+    if (!_crudoController.hasListener || _crudoController.isClosed) return;
+    _crudoController.add(AdvertisementCrudo(
+      deviceId: a.deviceId,
+      rssi: a.rssi,
+      formato: formato,
+      uuid: uuid,
+      major: major,
+      minor: minor,
+      aceptado: motivoDescarte == null,
+      timestamp: a.timestamp,
+      motivoDescarte: motivoDescarte ?? '',
+    ));
   }
 
   void _emitir(BleEstado nuevo) {
     _estadoActual = nuevo;
     if (!_estadoController.isClosed) _estadoController.add(nuevo);
+  }
+
+  void _log(String mensaje) {
+    if (kDebugMode) debugPrint('[BleService] $mensaje');
   }
 
   @override

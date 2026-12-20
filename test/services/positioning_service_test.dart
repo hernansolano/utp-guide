@@ -345,4 +345,23 @@ void main() {
     await sub.cancel();
     otro.dispose();
   });
+
+  test('salir y volver a entrar durante la precarga se suscribe una vez',
+      () async {
+    final otro = crearServicio();
+    final recibidas = <Position?>[];
+    final sub = otro.posicionStream.listen(recibidas.add);
+    final escaneosAntes = ble.escaneosIniciados;
+    final primero = otro.iniciar();
+    final detencion = otro.detener();
+    final segundo = otro.iniciar();
+    await Future.wait([primero, detencion, segundo]);
+
+    ble.emitir(4, 1, -70);
+    await vaciarCola();
+    expect(recibidas, hasLength(1));
+    expect(ble.escaneosIniciados, escaneosAntes + 1);
+    await sub.cancel();
+    otro.dispose();
+  });
 }

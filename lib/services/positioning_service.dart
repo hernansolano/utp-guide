@@ -144,6 +144,10 @@ class PositioningService {
   /// mientras este contador > 0.
   int _refCount = 0;
 
+  /// Cambia con cada encendido y apagado real del servicio. La precarga
+  /// que al terminar encuentra otro valor quedó obsoleta y no sigue.
+  int _sesion = 0;
+
   /// Stream de posición estimada del usuario. Emite `null` cuando no
   /// hay balizas visibles o todas están expiradas.
   Stream<Position?> get posicionStream => _controller.stream;
@@ -244,14 +248,16 @@ class PositioningService {
   Future<void> iniciar() async {
     _refCount++;
     if (_refCount > 1) return; // ya inicializado por otro consumidor
+    final sesion = ++_sesion;
 
     _dimensiones = await _grafoRepo.obtenerDimensionesMapa();
     _piso = await _grafoRepo.obtenerPiso();
     await _precargarBeacons();
     await _precargarGrafo();
-    // Si el último consumidor llamó `detener()` mientras se precargaba,
-    // no hay que suscribirse ni escanear: quedaría un escaneo huérfano.
-    if (_refCount == 0) return;
+    // Si el último consumidor llamó `detener()` mientras se precargaba, no
+    // hay que suscribirse ni escanear: quedaría un escaneo huérfano, o una
+    // suscripción doble si otro consumidor ya volvió a iniciar.
+    if (sesion != _sesion) return;
     _bleSub = _ble.beaconStream.listen(_procesarLectura);
     _timerExpiracion =
         Timer.periodic(_intervaloExpiracion, (_) => revisarExpiracion());
@@ -314,9 +320,12 @@ class PositioningService {
     _refCount--;
     if (_refCount > 0) return; // otros consumidores siguen usando
 
+    // Todo el estado se limpia antes del primer `await`: si otra pantalla
+    // inicia mientras tanto, no se borra lo que ella precargue.
+    _sesion++;
     _timerExpiracion?.cancel();
     _timerExpiracion = null;
-    await _bleSub?.cancel();
+    _bleSub?.cancel();
     _bleSub = null;
     _lecturas.clear();
     _configsBeacon.clear();

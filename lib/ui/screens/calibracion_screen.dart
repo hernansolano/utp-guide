@@ -17,6 +17,7 @@ import '../../services/ble_service.dart' show BleEstado;
 import '../../services/positioning_service.dart';
 import '../../services/traza_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/aviso_ble.dart';
 import '../widgets/map_view.dart';
 
 /// Pantalla de calibración en campo (solo visible en debug builds).
@@ -106,7 +107,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   /// Si ya se mostró el aviso de "permisos negados" o "BT apagado".
   /// Se resetea al volver a un estado bueno para que reaparezca si el
   /// usuario apaga BT después de cerrarlo.
-  bool _avisoBlePendiente = false;
+  BleEstado? _avisoBleMostrado;
 
   /// Throttling de rebuilds: las lecturas BLE pueden llegar a 6-10 Hz,
   /// pero la UI no necesita rebuilds tan frecuentes. Acumulamos cambios
@@ -164,7 +165,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
         // Si vuelve a estado bueno, permitir que el aviso reaparezca
         // si después el usuario apaga BT/niega permisos otra vez.
         if (e == BleEstado.escaneando || e == BleEstado.simulando) {
-          _avisoBlePendiente = false;
+          _avisoBleMostrado = null;
         }
       });
     });
@@ -495,12 +496,12 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
   // ─── Diálogo BLE (permisos / BT apagado) ──────────────────────────────────
 
   Future<void> _mostrarDialogoBleSiAplica() async {
-    if (_avisoBlePendiente) return;
-    if (_bleEstado != BleEstado.permisosNegados &&
-        _bleEstado != BleEstado.bluetoothApagado) {
-      return;
-    }
-    _avisoBlePendiente = true;
+    // Solo avisa la pantalla visible: las que quedan debajo siguen vivas, y
+    // con otro diálogo abierto tampoco es la ruta actual.
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    final aviso = avisoBle(_bleEstado);
+    if (aviso == null || _avisoBleMostrado == _bleEstado) return;
+    _avisoBleMostrado = _bleEstado;
     final colors = context.colors;
     final esPermisos = _bleEstado == BleEstado.permisosNegados;
 
@@ -509,7 +510,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
       builder: (_) => AlertDialog(
         backgroundColor: colors.surface,
         title: Text(
-          esPermisos ? 'Activa los permisos' : 'Activa el Bluetooth',
+          aviso.titulo,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -517,14 +518,7 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
           ),
         ),
         content: Text(
-          esPermisos
-              ? 'La calibración necesita acceso a Bluetooth para recibir '
-                  'lecturas de las balizas. Toca "Reintentar" para volver '
-                  'a pedirlos, o actívalos en Ajustes del sistema → Apps → '
-                  'UTP Guide → Permisos.'
-              : 'El Bluetooth de tu dispositivo está apagado. Actívalo '
-                  'desde el panel de control rápido para empezar a recibir '
-                  'lecturas.',
+          aviso.mensaje,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             color: colors.fgMuted,
@@ -569,6 +563,8 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
         ],
       ),
     );
+    // Pudo aparecer otro problema mientras el diálogo estaba abierto.
+    _mostrarDialogoBleSiAplica();
   }
 
   // ─── Build ────────────────────────────────────────────────────────────────
@@ -690,6 +686,14 @@ class _CalibracionScreenState extends State<CalibracionScreen> {
         mensaje = 'Bluetooth apagado · actívalo para recibir lecturas';
         color = colors.danger;
         icono = Icons.bluetooth_disabled_rounded;
+      case BleEstado.ubicacionApagada:
+        mensaje = 'Ubicación apagada · actívala para recibir lecturas';
+        color = colors.danger;
+        icono = Icons.location_off_outlined;
+      case BleEstado.error:
+        mensaje = 'Falló el escaneo de balizas';
+        color = colors.danger;
+        icono = Icons.error_outline_rounded;
       case BleEstado.permisosNegados:
         mensaje = 'Permisos BLE negados · revisa Ajustes del sistema';
         color = colors.danger;

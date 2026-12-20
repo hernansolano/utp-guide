@@ -16,6 +16,7 @@ import '../../services/ble_service.dart' show BleEstado;
 import '../../services/positioning_service.dart';
 import '../../services/traza_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/aviso_ble.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/map_view.dart';
 import '../theme/mapa_paleta.dart';
@@ -85,7 +86,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
   Recinto? _recintoSeleccionado;
   bool _leyendaVisible = false;
   BleEstado _bleEstado = BleEstado.inactivo;
-  bool _avisoBlePendiente = false;
+  BleEstado? _avisoBleMostrado;
 
   // Notifiers para que el dot del usuario y el chip BLE rebuildeen
   // solos sin tocar el resto del Stack (mismo patrón que MapaScreen).
@@ -147,7 +148,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
       setState(() {
         _bleEstado = e;
         if (e == BleEstado.escaneando || e == BleEstado.simulando) {
-          _avisoBlePendiente = false;
+          _avisoBleMostrado = null;
         }
       });
     });
@@ -241,12 +242,12 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
   }
 
   Future<void> _mostrarDialogoBleSiAplica() async {
-    if (_avisoBlePendiente) return;
-    if (_bleEstado != BleEstado.permisosNegados &&
-        _bleEstado != BleEstado.bluetoothApagado) {
-      return;
-    }
-    _avisoBlePendiente = true;
+    // Solo avisa la pantalla visible: las que quedan debajo siguen vivas, y
+    // con otro diálogo abierto tampoco es la ruta actual.
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    final aviso = avisoBle(_bleEstado);
+    if (aviso == null || _avisoBleMostrado == _bleEstado) return;
+    _avisoBleMostrado = _bleEstado;
     final colors = context.colors;
     final esPermisos = _bleEstado == BleEstado.permisosNegados;
 
@@ -255,7 +256,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
       builder: (_) => AlertDialog(
         backgroundColor: colors.surface,
         title: Text(
-          esPermisos ? 'Activa los permisos' : 'Activa el Bluetooth',
+          aviso.titulo,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -263,12 +264,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
           ),
         ),
         content: Text(
-          esPermisos
-              ? 'UTP-Guide necesita acceso a Bluetooth para calcular tu '
-                    'posición dentro del edificio. Toca "Reintentar" o '
-                    'actívalos en Ajustes del sistema.'
-              : 'El Bluetooth está apagado. Actívalo desde el panel de '
-                    'control rápido para ver tu posición en el mapa.',
+          aviso.mensaje,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             color: colors.fgMuted,
@@ -315,6 +311,8 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
         ],
       ),
     );
+    // Pudo aparecer otro problema mientras el diálogo estaba abierto.
+    _mostrarDialogoBleSiAplica();
   }
 
   void _onTapBotonUbicacion() {
