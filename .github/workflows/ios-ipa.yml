@@ -5,9 +5,9 @@
 # Sideloadly, que lo firma con un Apple ID gratuito (la app vence a los 7 días
 # y hay que reinstalarla). Pasos en docs/instalar-en-iphone.md.
 #
-# Ojo con el costo: el repo es privado y los minutos de macOS cuentan x10
-# contra la cuota gratuita (2.000 min ≈ 200 min de macOS al mes). Por eso no
-# corre en cada push.
+# Costo: en un repo público es gratis. En uno privado, los minutos de macOS
+# cuentan x10 contra la cuota (2.000 min ≈ 200 min de macOS al mes). Por eso
+# no corre en cada push.
 name: iOS IPA sin firmar
 
 on:

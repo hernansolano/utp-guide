@@ -237,7 +237,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _SettingsRow(
                         icon: Icons.info_outline_rounded,
                         title: 'Versión',
-                        trailing: '0.1.0',
+                        trailing: '1.1.0',
                         onTap: _onVersionTap,
                       ),
                       _SettingsRow(

@@ -1,0 +1,1254 @@
+{
+  "version": "1.0",
+  "piso": 1,
+  "edificio": "Demo",
+  "origen_descripcion": "Esquina superior izquierda del plano, en metros",
+  "mapa_svg": "assets/maps/piso_demo.svg",
+  "recintos_json": "assets/data/recintos/piso_demo.json",
+  "mapa_ancho_metros": 92.0,
+  "mapa_alto_metros": 54.0,
+  "_nota": "Piso FICTICIO de demostración, generado por tools/piso_demo.py.",
+  "nodos": [
+    {
+      "id": "entrada_principal",
+      "nombre": "Entrada principal",
+      "tipo": "ENTRADA",
+      "x": 46.0,
+      "y": 50.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_01",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 4,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_02",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 8.5,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_03",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 12,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_04",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 12.75,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_05",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 22,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_06",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 32,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_07",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_08",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 50,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_09",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 54,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_10",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 64,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_11",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 66,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_12",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 74,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_13",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 79.25,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_14",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 81.7,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_15",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 84,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_16",
+      "nombre": "Pasillo norte",
+      "tipo": "INTERSECCION",
+      "x": 88,
+      "y": 12.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_17",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 4,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_18",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 10,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_19",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 12.75,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_20",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 20,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_21",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 30,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_22",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 38,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_23",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_24",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 54,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_25",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 58,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_26",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 62,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_27",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 71,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_28",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 72,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_29",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 79.25,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_30",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 84,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_31",
+      "nombre": "Pasillo sur",
+      "tipo": "INTERSECCION",
+      "x": 88,
+      "y": 41.25,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_32",
+      "nombre": "Pasillo oeste",
+      "tipo": "INTERSECCION",
+      "x": 12.75,
+      "y": 16.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_33",
+      "nombre": "Pasillo oeste",
+      "tipo": "INTERSECCION",
+      "x": 12.75,
+      "y": 24.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_34",
+      "nombre": "Pasillo oeste",
+      "tipo": "INTERSECCION",
+      "x": 12.75,
+      "y": 33,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_35",
+      "nombre": "Pasillo este",
+      "tipo": "INTERSECCION",
+      "x": 79.25,
+      "y": 16.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_36",
+      "nombre": "Pasillo este",
+      "tipo": "INTERSECCION",
+      "x": 79.25,
+      "y": 24.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_37",
+      "nombre": "Pasillo este",
+      "tipo": "INTERSECCION",
+      "x": 79.25,
+      "y": 33,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_38",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 17,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_39",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 20,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_40",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 21.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_41",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 29.0,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_42",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 31.0,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_43",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 34,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "c_44",
+      "nombre": "Pasillo central",
+      "tipo": "INTERSECCION",
+      "x": 46,
+      "y": 34.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_esc_a",
+      "nombre": "Escalera A",
+      "tipo": "ESCALERA",
+      "x": 8.5,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": false
+    },
+    {
+      "id": "p_r101",
+      "nombre": "Aula 1-101",
+      "tipo": "SALON",
+      "x": 12,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r102",
+      "nombre": "Aula 1-102",
+      "tipo": "SALON",
+      "x": 22,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r103",
+      "nombre": "Lab. de Química (1-103)",
+      "tipo": "SALON",
+      "x": 32,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r104",
+      "nombre": "Lab. de Física (1-104)",
+      "tipo": "SALON",
+      "x": 50,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r105",
+      "nombre": "Aula 1-105",
+      "tipo": "SALON",
+      "x": 54,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r106",
+      "nombre": "Aula 1-106",
+      "tipo": "SALON",
+      "x": 64,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r107",
+      "nombre": "Taller de Diseño (1-107)",
+      "tipo": "SALON",
+      "x": 74,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_bano_a",
+      "nombre": "Baño de damas",
+      "tipo": "BANO",
+      "x": 81.7,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_bano_b",
+      "nombre": "Baño de caballeros",
+      "tipo": "BANO",
+      "x": 84,
+      "y": 11.3,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_1",
+      "nombre": "Orientación estudiantil",
+      "tipo": "OFICINA",
+      "x": 11.3,
+      "y": 16.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_2",
+      "nombre": "Sala de profesores",
+      "tipo": "OFICINA",
+      "x": 11.3,
+      "y": 24.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r108",
+      "nombre": "Sala de Música (1-108)",
+      "tipo": "SALON",
+      "x": 11.3,
+      "y": 33,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r109",
+      "nombre": "Biblioteca (1-109)",
+      "tipo": "SALON",
+      "x": 44.3,
+      "y": 20,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r110",
+      "nombre": "Sala de Estudio (1-110)",
+      "tipo": "SALON",
+      "x": 44.3,
+      "y": 34,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_asc",
+      "nombre": "Ascensor",
+      "tipo": "ASCENSOR",
+      "x": 47.7,
+      "y": 34.75,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_bano_c",
+      "nombre": "Baño familiar",
+      "tipo": "BANO",
+      "x": 47.7,
+      "y": 17,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_3",
+      "nombre": "Enfermería",
+      "tipo": "OFICINA",
+      "x": 47.7,
+      "y": 21.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r111",
+      "nombre": "Auditorio (1-111)",
+      "tipo": "SALON",
+      "x": 66,
+      "y": 14.2,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r112",
+      "nombre": "Lab. de Cómputo (1-112)",
+      "tipo": "SALON",
+      "x": 58,
+      "y": 39.8,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r113",
+      "nombre": "Lab. de Robótica (1-113)",
+      "tipo": "SALON",
+      "x": 71,
+      "y": 39.8,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_4",
+      "nombre": "Coordinación",
+      "tipo": "OFICINA",
+      "x": 80.7,
+      "y": 16.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_5",
+      "nombre": "Secretaría",
+      "tipo": "OFICINA",
+      "x": 80.7,
+      "y": 24.5,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_6",
+      "nombre": "Dirección",
+      "tipo": "OFICINA",
+      "x": 80.7,
+      "y": 33,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r114",
+      "nombre": "Aula 1-114",
+      "tipo": "SALON",
+      "x": 10,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r115",
+      "nombre": "Aula 1-115",
+      "tipo": "SALON",
+      "x": 20,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r116",
+      "nombre": "Aula 1-116",
+      "tipo": "SALON",
+      "x": 30,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_7",
+      "nombre": "Bienestar estudiantil",
+      "tipo": "OFICINA",
+      "x": 38,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_of_8",
+      "nombre": "Recepción",
+      "tipo": "OFICINA",
+      "x": 54,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r117",
+      "nombre": "Aula 1-117",
+      "tipo": "SALON",
+      "x": 62,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_r118",
+      "nombre": "Aula 1-118",
+      "tipo": "SALON",
+      "x": 72,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": true
+    },
+    {
+      "id": "p_esc_b",
+      "nombre": "Escalera B",
+      "tipo": "ESCALERA",
+      "x": 84,
+      "y": 42.7,
+      "piso": 1,
+      "accesible": false
+    }
+  ],
+  "aristas": [
+    {
+      "origenId": "c_01",
+      "destinoId": "c_02",
+      "distancia": 4.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_02",
+      "destinoId": "c_03",
+      "distancia": 3.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_03",
+      "destinoId": "c_04",
+      "distancia": 0.75,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_04",
+      "destinoId": "c_05",
+      "distancia": 9.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_05",
+      "destinoId": "c_06",
+      "distancia": 10.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_06",
+      "destinoId": "c_07",
+      "distancia": 14.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_07",
+      "destinoId": "c_08",
+      "distancia": 4.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_08",
+      "destinoId": "c_09",
+      "distancia": 4.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_09",
+      "destinoId": "c_10",
+      "distancia": 10.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_10",
+      "destinoId": "c_11",
+      "distancia": 2.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_11",
+      "destinoId": "c_12",
+      "distancia": 8.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_12",
+      "destinoId": "c_13",
+      "distancia": 5.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_13",
+      "destinoId": "c_14",
+      "distancia": 2.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_14",
+      "destinoId": "c_15",
+      "distancia": 2.3,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_15",
+      "destinoId": "c_16",
+      "distancia": 4.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_17",
+      "destinoId": "c_18",
+      "distancia": 6.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_18",
+      "destinoId": "c_19",
+      "distancia": 2.75,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_19",
+      "destinoId": "c_20",
+      "distancia": 7.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_20",
+      "destinoId": "c_21",
+      "distancia": 10.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_21",
+      "destinoId": "c_22",
+      "distancia": 8.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_22",
+      "destinoId": "c_23",
+      "distancia": 8.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_23",
+      "destinoId": "c_24",
+      "distancia": 8.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_24",
+      "destinoId": "c_25",
+      "distancia": 4.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_25",
+      "destinoId": "c_26",
+      "distancia": 4.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_26",
+      "destinoId": "c_27",
+      "distancia": 9.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_27",
+      "destinoId": "c_28",
+      "distancia": 1.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_28",
+      "destinoId": "c_29",
+      "distancia": 7.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_29",
+      "destinoId": "c_30",
+      "distancia": 4.75,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_30",
+      "destinoId": "c_31",
+      "distancia": 4.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_04",
+      "destinoId": "c_32",
+      "distancia": 3.75,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_32",
+      "destinoId": "c_33",
+      "distancia": 8.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_33",
+      "destinoId": "c_34",
+      "distancia": 8.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_34",
+      "destinoId": "c_19",
+      "distancia": 8.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_13",
+      "destinoId": "c_35",
+      "distancia": 3.75,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_35",
+      "destinoId": "c_36",
+      "distancia": 8.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_36",
+      "destinoId": "c_37",
+      "distancia": 8.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_37",
+      "destinoId": "c_29",
+      "distancia": 8.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_07",
+      "destinoId": "c_38",
+      "distancia": 4.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_38",
+      "destinoId": "c_39",
+      "distancia": 3.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_39",
+      "destinoId": "c_40",
+      "distancia": 1.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_40",
+      "destinoId": "c_41",
+      "distancia": 7.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_41",
+      "destinoId": "c_42",
+      "distancia": 2.0,
+      "tipoObstaculo": "ESCALERA",
+      "accesible": false
+    },
+    {
+      "origenId": "c_42",
+      "destinoId": "c_43",
+      "distancia": 3.0,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_43",
+      "destinoId": "c_44",
+      "distancia": 0.75,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "c_44",
+      "destinoId": "c_23",
+      "distancia": 6.5,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "entrada_principal",
+      "destinoId": "c_23",
+      "distancia": 9.25,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_esc_a",
+      "destinoId": "c_02",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r101",
+      "destinoId": "c_03",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r102",
+      "destinoId": "c_05",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r103",
+      "destinoId": "c_06",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r104",
+      "destinoId": "c_08",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r105",
+      "destinoId": "c_09",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r106",
+      "destinoId": "c_10",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r107",
+      "destinoId": "c_12",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_bano_a",
+      "destinoId": "c_14",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_bano_b",
+      "destinoId": "c_15",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_1",
+      "destinoId": "c_32",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_2",
+      "destinoId": "c_33",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r108",
+      "destinoId": "c_34",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r109",
+      "destinoId": "c_39",
+      "distancia": 1.7,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r110",
+      "destinoId": "c_43",
+      "distancia": 1.7,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_asc",
+      "destinoId": "c_44",
+      "distancia": 1.7,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_bano_c",
+      "destinoId": "c_38",
+      "distancia": 1.7,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_3",
+      "destinoId": "c_40",
+      "distancia": 1.7,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r111",
+      "destinoId": "c_11",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r112",
+      "destinoId": "c_25",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r113",
+      "destinoId": "c_27",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_4",
+      "destinoId": "c_35",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_5",
+      "destinoId": "c_36",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_6",
+      "destinoId": "c_37",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r114",
+      "destinoId": "c_18",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r115",
+      "destinoId": "c_20",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r116",
+      "destinoId": "c_21",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_7",
+      "destinoId": "c_22",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_of_8",
+      "destinoId": "c_24",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r117",
+      "destinoId": "c_26",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_r118",
+      "destinoId": "c_28",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    },
+    {
+      "origenId": "p_esc_b",
+      "destinoId": "c_30",
+      "distancia": 1.45,
+      "tipoObstaculo": "NINGUNO",
+      "accesible": true
+    }
+  ]
+}

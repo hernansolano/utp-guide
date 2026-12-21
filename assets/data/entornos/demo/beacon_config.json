@@ -1,0 +1,87 @@
+{
+  "_descripcion": "Balizas FICTICIAS del piso de demostración. Con balizas reales, cambia el UUID y las posiciones (docs/setup-beacons.md).",
+  "uuid": "12345678-1234-1234-1234-123456789abc",
+  "major": 1,
+  "calibracion": {
+    "txPower_dbm_default": -59,
+    "n_exponente_perdida": 1.6,
+    "ventana_media_movil": 8,
+    "tolerancia_snap_metros": 3.0,
+    "expiracion_lectura_segundos": 3,
+    "snap_por_defecto": false
+  },
+  "beacons": [
+    {
+      "minor": 1,
+      "x": 5,
+      "y": 11.15,
+      "descripcion": "Baliza de ejemplo 1"
+    },
+    {
+      "minor": 2,
+      "x": 27,
+      "y": 14.35,
+      "descripcion": "Baliza de ejemplo 2"
+    },
+    {
+      "minor": 3,
+      "x": 46,
+      "y": 11.15,
+      "descripcion": "Baliza de ejemplo 3"
+    },
+    {
+      "minor": 4,
+      "x": 66,
+      "y": 11.15,
+      "descripcion": "Baliza de ejemplo 4"
+    },
+    {
+      "minor": 5,
+      "x": 86,
+      "y": 14.35,
+      "descripcion": "Baliza de ejemplo 5"
+    },
+    {
+      "minor": 6,
+      "x": 14.35,
+      "y": 27,
+      "descripcion": "Baliza de ejemplo 6"
+    },
+    {
+      "minor": 7,
+      "x": 77.65,
+      "y": 27,
+      "descripcion": "Baliza de ejemplo 7"
+    },
+    {
+      "minor": 8,
+      "x": 44.15,
+      "y": 24,
+      "descripcion": "Baliza de ejemplo 8"
+    },
+    {
+      "minor": 9,
+      "x": 6,
+      "y": 42.85,
+      "descripcion": "Baliza de ejemplo 9"
+    },
+    {
+      "minor": 10,
+      "x": 27,
+      "y": 39.65,
+      "descripcion": "Baliza de ejemplo 10"
+    },
+    {
+      "minor": 11,
+      "x": 57,
+      "y": 42.85,
+      "descripcion": "Baliza de ejemplo 11"
+    },
+    {
+      "minor": 12,
+      "x": 86,
+      "y": 39.65,
+      "descripcion": "Baliza de ejemplo 12"
+    }
+  ]
+}

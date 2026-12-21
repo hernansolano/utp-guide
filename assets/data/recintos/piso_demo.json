@@ -1,0 +1,1225 @@
+{
+ "version": "1.0",
+ "fuente": "Piso ficticio de demostración",
+ "generado_por": "tools/piso_demo.py",
+ "mapa_ancho_metros": 92.0,
+ "mapa_alto_metros": 54.0,
+ "circulacion": [
+  [
+   [
+    2.0,
+    11.0
+   ],
+   [
+    90.0,
+    11.0
+   ],
+   [
+    90.0,
+    14.5
+   ],
+   [
+    2.0,
+    14.5
+   ]
+  ],
+  [
+   [
+    2.0,
+    39.5
+   ],
+   [
+    90.0,
+    39.5
+   ],
+   [
+    90.0,
+    43.0
+   ],
+   [
+    2.0,
+    43.0
+   ]
+  ],
+  [
+   [
+    11.0,
+    14.5
+   ],
+   [
+    14.5,
+    14.5
+   ],
+   [
+    14.5,
+    39.5
+   ],
+   [
+    11.0,
+    39.5
+   ]
+  ],
+  [
+   [
+    77.5,
+    14.5
+   ],
+   [
+    81.0,
+    14.5
+   ],
+   [
+    81.0,
+    39.5
+   ],
+   [
+    77.5,
+    39.5
+   ]
+  ],
+  [
+   [
+    44.0,
+    14.5
+   ],
+   [
+    48.0,
+    14.5
+   ],
+   [
+    48.0,
+    39.5
+   ],
+   [
+    44.0,
+    39.5
+   ]
+  ],
+  [
+   [
+    40.0,
+    43.0
+   ],
+   [
+    52.0,
+    43.0
+   ],
+   [
+    52.0,
+    52.0
+   ],
+   [
+    40.0,
+    52.0
+   ]
+  ],
+  [
+   [
+    48.0,
+    27.0
+   ],
+   [
+    51.5,
+    27.0
+   ],
+   [
+    51.5,
+    33.0
+   ],
+   [
+    48.0,
+    33.0
+   ]
+  ]
+ ],
+ "recintos": [
+  {
+   "id": "esc_a",
+   "codigo": null,
+   "nombre": "Escalera A",
+   "nombre_oficial": "Escalera A",
+   "tipo": "ESCALERA",
+   "etiqueta_corta": "Escalera",
+   "area_m2": 72,
+   "etiqueta": [
+    6.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     2.08,
+     2.08
+    ],
+    [
+     9.92,
+     2.08
+    ],
+    [
+     9.92,
+     10.92
+    ],
+    [
+     2.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_esc_a"
+  },
+  {
+   "id": "r101",
+   "codigo": "1-101",
+   "nombre": "Aula 1-101",
+   "nombre_oficial": "Aula 1-101",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-101",
+   "area_m2": 90,
+   "etiqueta": [
+    15.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     10.08,
+     2.08
+    ],
+    [
+     19.92,
+     2.08
+    ],
+    [
+     19.92,
+     10.92
+    ],
+    [
+     10.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r101"
+  },
+  {
+   "id": "r102",
+   "codigo": "1-102",
+   "nombre": "Aula 1-102",
+   "nombre_oficial": "Aula 1-102",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-102",
+   "area_m2": 90,
+   "etiqueta": [
+    25.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     20.08,
+     2.08
+    ],
+    [
+     29.92,
+     2.08
+    ],
+    [
+     29.92,
+     10.92
+    ],
+    [
+     20.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r102"
+  },
+  {
+   "id": "r103",
+   "codigo": "1-103",
+   "nombre": "Lab. de Química",
+   "nombre_oficial": "Lab. de Química",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-103",
+   "area_m2": 90,
+   "etiqueta": [
+    35.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     30.08,
+     2.08
+    ],
+    [
+     39.92,
+     2.08
+    ],
+    [
+     39.92,
+     10.92
+    ],
+    [
+     30.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r103"
+  },
+  {
+   "id": "r104",
+   "codigo": "1-104",
+   "nombre": "Lab. de Física",
+   "nombre_oficial": "Lab. de Física",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-104",
+   "area_m2": 108,
+   "etiqueta": [
+    46.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     40.08,
+     2.08
+    ],
+    [
+     51.92,
+     2.08
+    ],
+    [
+     51.92,
+     10.92
+    ],
+    [
+     40.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r104"
+  },
+  {
+   "id": "r105",
+   "codigo": "1-105",
+   "nombre": "Aula 1-105",
+   "nombre_oficial": "Aula 1-105",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-105",
+   "area_m2": 90,
+   "etiqueta": [
+    57.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     52.08,
+     2.08
+    ],
+    [
+     61.92,
+     2.08
+    ],
+    [
+     61.92,
+     10.92
+    ],
+    [
+     52.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r105"
+  },
+  {
+   "id": "r106",
+   "codigo": "1-106",
+   "nombre": "Aula 1-106",
+   "nombre_oficial": "Aula 1-106",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-106",
+   "area_m2": 90,
+   "etiqueta": [
+    67.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     62.08,
+     2.08
+    ],
+    [
+     71.92,
+     2.08
+    ],
+    [
+     71.92,
+     10.92
+    ],
+    [
+     62.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r106"
+  },
+  {
+   "id": "r107",
+   "codigo": "1-107",
+   "nombre": "Taller de Diseño",
+   "nombre_oficial": "Taller de Diseño",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-107",
+   "area_m2": 90,
+   "etiqueta": [
+    77.0,
+    6.5
+   ],
+   "poligono": [
+    [
+     72.08,
+     2.08
+    ],
+    [
+     81.92,
+     2.08
+    ],
+    [
+     81.92,
+     10.92
+    ],
+    [
+     72.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_r107"
+  },
+  {
+   "id": "bano_a",
+   "codigo": null,
+   "nombre": "Baño de damas",
+   "nombre_oficial": "Baño de damas",
+   "tipo": "BANO",
+   "etiqueta_corta": "Damas",
+   "area_m2": 36.0,
+   "etiqueta": [
+    86.0,
+    4.25
+   ],
+   "poligono": [
+    [
+     82.08,
+     2.08
+    ],
+    [
+     89.92,
+     2.08
+    ],
+    [
+     89.92,
+     6.42
+    ],
+    [
+     82.08,
+     6.42
+    ]
+   ],
+   "nodo_id": "p_bano_a"
+  },
+  {
+   "id": "bano_b",
+   "codigo": null,
+   "nombre": "Baño de caballeros",
+   "nombre_oficial": "Baño de caballeros",
+   "tipo": "BANO",
+   "etiqueta_corta": "Caballeros",
+   "area_m2": 36.0,
+   "etiqueta": [
+    86.0,
+    8.75
+   ],
+   "poligono": [
+    [
+     82.08,
+     6.58
+    ],
+    [
+     89.92,
+     6.58
+    ],
+    [
+     89.92,
+     10.92
+    ],
+    [
+     82.08,
+     10.92
+    ]
+   ],
+   "nodo_id": "p_bano_b"
+  },
+  {
+   "id": "of_1",
+   "codigo": null,
+   "nombre": "Orientación estudiantil",
+   "nombre_oficial": "Orientación estudiantil",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 72.0,
+   "etiqueta": [
+    6.5,
+    18.5
+   ],
+   "poligono": [
+    [
+     2.08,
+     14.58
+    ],
+    [
+     10.92,
+     14.58
+    ],
+    [
+     10.92,
+     22.42
+    ],
+    [
+     2.08,
+     22.42
+    ]
+   ],
+   "nodo_id": "p_of_1"
+  },
+  {
+   "id": "of_2",
+   "codigo": null,
+   "nombre": "Sala de profesores",
+   "nombre_oficial": "Sala de profesores",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 76.5,
+   "etiqueta": [
+    6.5,
+    26.75
+   ],
+   "poligono": [
+    [
+     2.08,
+     22.58
+    ],
+    [
+     10.92,
+     22.58
+    ],
+    [
+     10.92,
+     30.92
+    ],
+    [
+     2.08,
+     30.92
+    ]
+   ],
+   "nodo_id": "p_of_2"
+  },
+  {
+   "id": "r108",
+   "codigo": "1-108",
+   "nombre": "Sala de Música",
+   "nombre_oficial": "Sala de Música",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-108",
+   "area_m2": 76.5,
+   "etiqueta": [
+    6.5,
+    35.25
+   ],
+   "poligono": [
+    [
+     2.08,
+     31.08
+    ],
+    [
+     10.92,
+     31.08
+    ],
+    [
+     10.92,
+     39.42
+    ],
+    [
+     2.08,
+     39.42
+    ]
+   ],
+   "nodo_id": "p_r108"
+  },
+  {
+   "id": "patio",
+   "codigo": null,
+   "nombre": "Patio central",
+   "nombre_oficial": "Patio central",
+   "tipo": "BALCON",
+   "etiqueta_corta": "Patio",
+   "area_m2": 487.5,
+   "etiqueta": [
+    24.25,
+    27.0
+   ],
+   "poligono": [
+    [
+     14.58,
+     14.58
+    ],
+    [
+     33.92,
+     14.58
+    ],
+    [
+     33.92,
+     39.42
+    ],
+    [
+     14.58,
+     39.42
+    ]
+   ],
+   "nodo_id": null
+  },
+  {
+   "id": "r109",
+   "codigo": "1-109",
+   "nombre": "Biblioteca",
+   "nombre_oficial": "Biblioteca",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-109",
+   "area_m2": 125.0,
+   "etiqueta": [
+    39.0,
+    20.75
+   ],
+   "poligono": [
+    [
+     34.08,
+     14.58
+    ],
+    [
+     43.92,
+     14.58
+    ],
+    [
+     43.92,
+     26.92
+    ],
+    [
+     34.08,
+     26.92
+    ]
+   ],
+   "nodo_id": "p_r109"
+  },
+  {
+   "id": "r110",
+   "codigo": "1-110",
+   "nombre": "Sala de Estudio",
+   "nombre_oficial": "Sala de Estudio",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-110",
+   "area_m2": 125.0,
+   "etiqueta": [
+    39.0,
+    33.25
+   ],
+   "poligono": [
+    [
+     34.08,
+     27.08
+    ],
+    [
+     43.92,
+     27.08
+    ],
+    [
+     43.92,
+     39.42
+    ],
+    [
+     34.08,
+     39.42
+    ]
+   ],
+   "nodo_id": "p_r110"
+  },
+  {
+   "id": "asc",
+   "codigo": null,
+   "nombre": "Ascensor",
+   "nombre_oficial": "Ascensor",
+   "tipo": "ASCENSOR",
+   "etiqueta_corta": "Ascensor",
+   "area_m2": 12.2,
+   "etiqueta": [
+    49.75,
+    34.75
+   ],
+   "poligono": [
+    [
+     48.08,
+     33.08
+    ],
+    [
+     51.42,
+     33.08
+    ],
+    [
+     51.42,
+     36.42
+    ],
+    [
+     48.08,
+     36.42
+    ]
+   ],
+   "nodo_id": "p_asc"
+  },
+  {
+   "id": "bodega",
+   "codigo": null,
+   "nombre": "Depósito",
+   "nombre_oficial": "Depósito",
+   "tipo": "SERVICIO",
+   "etiqueta_corta": null,
+   "area_m2": 10.5,
+   "etiqueta": [
+    49.75,
+    38.0
+   ],
+   "poligono": [
+    [
+     48.08,
+     36.58
+    ],
+    [
+     51.42,
+     36.58
+    ],
+    [
+     51.42,
+     39.42
+    ],
+    [
+     48.08,
+     39.42
+    ]
+   ],
+   "nodo_id": null
+  },
+  {
+   "id": "bano_c",
+   "codigo": null,
+   "nombre": "Baño familiar",
+   "nombre_oficial": "Baño familiar",
+   "tipo": "BANO",
+   "etiqueta_corta": "Baño",
+   "area_m2": 33.0,
+   "etiqueta": [
+    51.0,
+    17.25
+   ],
+   "poligono": [
+    [
+     48.08,
+     14.58
+    ],
+    [
+     53.92,
+     14.58
+    ],
+    [
+     53.92,
+     19.92
+    ],
+    [
+     48.08,
+     19.92
+    ]
+   ],
+   "nodo_id": "p_bano_c"
+  },
+  {
+   "id": "of_3",
+   "codigo": null,
+   "nombre": "Enfermería",
+   "nombre_oficial": "Enfermería",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 42,
+   "etiqueta": [
+    51.0,
+    23.5
+   ],
+   "poligono": [
+    [
+     48.08,
+     20.08
+    ],
+    [
+     53.92,
+     20.08
+    ],
+    [
+     53.92,
+     26.92
+    ],
+    [
+     48.08,
+     26.92
+    ]
+   ],
+   "nodo_id": "p_of_3"
+  },
+  {
+   "id": "r111",
+   "codigo": "1-111",
+   "nombre": "Auditorio",
+   "nombre_oficial": "Auditorio",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-111",
+   "area_m2": 293.8,
+   "etiqueta": [
+    65.75,
+    20.75
+   ],
+   "poligono": [
+    [
+     54.08,
+     14.58
+    ],
+    [
+     77.42,
+     14.58
+    ],
+    [
+     77.42,
+     26.92
+    ],
+    [
+     54.08,
+     26.92
+    ]
+   ],
+   "nodo_id": "p_r111"
+  },
+  {
+   "id": "r112",
+   "codigo": "1-112",
+   "nombre": "Lab. de Cómputo",
+   "nombre_oficial": "Lab. de Cómputo",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-112",
+   "area_m2": 162.5,
+   "etiqueta": [
+    58.0,
+    33.25
+   ],
+   "poligono": [
+    [
+     51.58,
+     27.08
+    ],
+    [
+     64.42,
+     27.08
+    ],
+    [
+     64.42,
+     39.42
+    ],
+    [
+     51.58,
+     39.42
+    ]
+   ],
+   "nodo_id": "p_r112"
+  },
+  {
+   "id": "r113",
+   "codigo": "1-113",
+   "nombre": "Lab. de Robótica",
+   "nombre_oficial": "Lab. de Robótica",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-113",
+   "area_m2": 162.5,
+   "etiqueta": [
+    71.0,
+    33.25
+   ],
+   "poligono": [
+    [
+     64.58,
+     27.08
+    ],
+    [
+     77.42,
+     27.08
+    ],
+    [
+     77.42,
+     39.42
+    ],
+    [
+     64.58,
+     39.42
+    ]
+   ],
+   "nodo_id": "p_r113"
+  },
+  {
+   "id": "of_4",
+   "codigo": null,
+   "nombre": "Coordinación",
+   "nombre_oficial": "Coordinación",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 72.0,
+   "etiqueta": [
+    85.5,
+    18.5
+   ],
+   "poligono": [
+    [
+     81.08,
+     14.58
+    ],
+    [
+     89.92,
+     14.58
+    ],
+    [
+     89.92,
+     22.42
+    ],
+    [
+     81.08,
+     22.42
+    ]
+   ],
+   "nodo_id": "p_of_4"
+  },
+  {
+   "id": "of_5",
+   "codigo": null,
+   "nombre": "Secretaría",
+   "nombre_oficial": "Secretaría",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 76.5,
+   "etiqueta": [
+    85.5,
+    26.75
+   ],
+   "poligono": [
+    [
+     81.08,
+     22.58
+    ],
+    [
+     89.92,
+     22.58
+    ],
+    [
+     89.92,
+     30.92
+    ],
+    [
+     81.08,
+     30.92
+    ]
+   ],
+   "nodo_id": "p_of_5"
+  },
+  {
+   "id": "of_6",
+   "codigo": null,
+   "nombre": "Dirección",
+   "nombre_oficial": "Dirección",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 76.5,
+   "etiqueta": [
+    85.5,
+    35.25
+   ],
+   "poligono": [
+    [
+     81.08,
+     31.08
+    ],
+    [
+     89.92,
+     31.08
+    ],
+    [
+     89.92,
+     39.42
+    ],
+    [
+     81.08,
+     39.42
+    ]
+   ],
+   "nodo_id": "p_of_6"
+  },
+  {
+   "id": "r114",
+   "codigo": "1-114",
+   "nombre": "Aula 1-114",
+   "nombre_oficial": "Aula 1-114",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-114",
+   "area_m2": 90,
+   "etiqueta": [
+    7.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     2.08,
+     43.08
+    ],
+    [
+     11.92,
+     43.08
+    ],
+    [
+     11.92,
+     51.92
+    ],
+    [
+     2.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_r114"
+  },
+  {
+   "id": "r115",
+   "codigo": "1-115",
+   "nombre": "Aula 1-115",
+   "nombre_oficial": "Aula 1-115",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-115",
+   "area_m2": 90,
+   "etiqueta": [
+    17.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     12.08,
+     43.08
+    ],
+    [
+     21.92,
+     43.08
+    ],
+    [
+     21.92,
+     51.92
+    ],
+    [
+     12.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_r115"
+  },
+  {
+   "id": "r116",
+   "codigo": "1-116",
+   "nombre": "Aula 1-116",
+   "nombre_oficial": "Aula 1-116",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-116",
+   "area_m2": 90,
+   "etiqueta": [
+    27.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     22.08,
+     43.08
+    ],
+    [
+     31.92,
+     43.08
+    ],
+    [
+     31.92,
+     51.92
+    ],
+    [
+     22.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_r116"
+  },
+  {
+   "id": "of_7",
+   "codigo": null,
+   "nombre": "Bienestar estudiantil",
+   "nombre_oficial": "Bienestar estudiantil",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 72,
+   "etiqueta": [
+    36.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     32.08,
+     43.08
+    ],
+    [
+     39.92,
+     43.08
+    ],
+    [
+     39.92,
+     51.92
+    ],
+    [
+     32.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_of_7"
+  },
+  {
+   "id": "of_8",
+   "codigo": null,
+   "nombre": "Recepción",
+   "nombre_oficial": "Recepción",
+   "tipo": "OFICINA",
+   "etiqueta_corta": "Oficina",
+   "area_m2": 72,
+   "etiqueta": [
+    56.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     52.08,
+     43.08
+    ],
+    [
+     59.92,
+     43.08
+    ],
+    [
+     59.92,
+     51.92
+    ],
+    [
+     52.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_of_8"
+  },
+  {
+   "id": "r117",
+   "codigo": "1-117",
+   "nombre": "Aula 1-117",
+   "nombre_oficial": "Aula 1-117",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-117",
+   "area_m2": 90,
+   "etiqueta": [
+    65.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     60.08,
+     43.08
+    ],
+    [
+     69.92,
+     43.08
+    ],
+    [
+     69.92,
+     51.92
+    ],
+    [
+     60.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_r117"
+  },
+  {
+   "id": "r118",
+   "codigo": "1-118",
+   "nombre": "Aula 1-118",
+   "nombre_oficial": "Aula 1-118",
+   "tipo": "SALON",
+   "etiqueta_corta": "1-118",
+   "area_m2": 108,
+   "etiqueta": [
+    76.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     70.08,
+     43.08
+    ],
+    [
+     81.92,
+     43.08
+    ],
+    [
+     81.92,
+     51.92
+    ],
+    [
+     70.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_r118"
+  },
+  {
+   "id": "esc_b",
+   "codigo": null,
+   "nombre": "Escalera B",
+   "nombre_oficial": "Escalera B",
+   "tipo": "ESCALERA",
+   "etiqueta_corta": "Escalera",
+   "area_m2": 72,
+   "etiqueta": [
+    86.0,
+    47.5
+   ],
+   "poligono": [
+    [
+     82.08,
+     43.08
+    ],
+    [
+     89.92,
+     43.08
+    ],
+    [
+     89.92,
+     51.92
+    ],
+    [
+     82.08,
+     51.92
+    ]
+   ],
+   "nodo_id": "p_esc_b"
+  }
+ ]
+}

@@ -760,7 +760,7 @@ class _MapViewState extends State<MapView> with TickerProviderStateMixin {
             child: SvgPicture.asset(
               widget.svgAsset!,
               fit: BoxFit.fill,
-              // Los SVG del plano dibujan en `currentColor` para
+              // Los SVG con recintos dibujan en `currentColor` para
               // seguir el tema; los demás traen colores fijos y lo ignoran.
               theme: SvgTheme(currentColor: paleta.muros),
             ),

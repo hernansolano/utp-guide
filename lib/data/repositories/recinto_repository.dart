@@ -12,8 +12,7 @@ import 'grafo_repository.dart';
 /// el grafo no lo declara, devuelve [PlanoRecintos.vacio] y el mapa se ve como
 /// antes (solo el SVG).
 ///
-/// El JSON sale del plano
-/// en PDF. Formato:
+/// El del piso de demostración lo genera `tools/piso_demo.py`. Formato:
 /// ```json
 /// {
 ///   "mapa_ancho_metros": 92.0, "mapa_alto_metros": 54.0,

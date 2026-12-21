@@ -65,10 +65,10 @@ enum TipoRecinto {
 /// Área cerrada del plano (salón, oficina, baño…), en metros del
 /// sistema de coordenadas del grafo (origen arriba a la izquierda).
 ///
-/// Viene de `assets/data/recintos/*.json`, un archivo por piso.
+/// Viene de `assets/data/recintos/*.json`, un
+/// archivo por piso.
 class Recinto {
-  /// Id estable dentro del plano (`r36`), derivado del número del cuadro de
-  /// áreas oficial.
+  /// Id estable dentro del plano (`r36`).
   final String id;
 
   /// Código de salón `E-P-NN` (`1-105`) si el plano lo tiene.
@@ -77,7 +77,7 @@ class Recinto {
   /// Nombre legible para la UI.
   final String nombre;
 
-  /// Nombre tal como aparece en el cuadro de áreas oficial.
+  /// Nombre tal como aparece en el plano.
   final String nombreOficial;
 
   final TipoRecinto tipo;
@@ -86,10 +86,10 @@ class Recinto {
   /// sin etiqueta (cuartos técnicos).
   final String? etiquetaCorta;
 
-  /// Área según el cuadro oficial, en m².
+  /// Área en m².
   final double? areaM2;
 
-  /// Punto donde va la etiqueta (donde está el número en el plano).
+  /// Punto donde va la etiqueta.
   final Offset etiqueta;
 
   /// Contorno en metros. Vacío si el extractor no obtuvo un polígono

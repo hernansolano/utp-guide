@@ -117,20 +117,12 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               width: 44,
               height: 44,
-              // El logo oficial tiene texto negro: va siempre sobre blanco,
-              // también en modo oscuro (si no, desaparece).
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: colors.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: colors.line),
               ),
-              padding: const EdgeInsets.all(6),
-              child: Image.asset(
-                'assets/images/logo-utp-color.png',
-                fit: BoxFit.contain,
-                errorBuilder: (ctx, e, s) =>
-                    Icon(Icons.school_rounded, color: colors.brand, size: 24),
-              ),
+              child: Icon(Icons.school_rounded, color: colors.brand, size: 24),
             ),
           ),
           const SizedBox(width: 12),

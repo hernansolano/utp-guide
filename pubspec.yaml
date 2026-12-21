@@ -1,8 +1,8 @@
 name: utp_guide
-description: "Navegación interior inclusiva para FISC-UTP. Piloto en un piso."
+description: "Navegación interior inclusiva para FISC-UTP. Incluye un piso de demostración ficticio."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.13.0
@@ -57,6 +57,5 @@ flutter:
     # referencia por su campo `recintos_json`.
     - assets/data/recintos/
     - assets/maps/
-    - assets/images/   # Logo de la UTP (pantalla de inicio)
     # - assets/models/   # vacía (era para modelos de AR, desactivada).
     #   Una carpeta de assets vacía declarada aquí puede romper el bundle.
