@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/map_view.dart';
 import '../widgets/quick_tile.dart';
+import '../widgets/toques_ocultos.dart';
 
 /// Pantalla de inicio. Lee metadata del grafo (edificio, piso, SVG)
 /// para que el subtítulo del greeting y el preview del mapa reflejen
@@ -35,11 +36,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Size? _mapaSize;
   PlanoRecintos _plano = PlanoRecintos.vacio;
 
-  // Easter egg: 7 taps sobre el logo abren el Modo Investigador (JIC).
-  // Patrón conocido en Android: no se descubre por accidente, trivial
-  // para el equipo. La ventana de 2 s entre taps evita falsos positivos.
-  int _logoTaps = 0;
-  DateTime _ultimoTapLogo = DateTime.fromMillisecondsSinceEpoch(0);
+  // 7 toques sobre el logo abren el Modo Investigador (JIC).
+  final _toquesLogo = ToquesOcultos();
 
   @override
   void initState() {
@@ -72,14 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onLogoTap() {
-    final ahora = DateTime.now();
-    if (ahora.difference(_ultimoTapLogo).inSeconds > 2) _logoTaps = 0;
-    _ultimoTapLogo = ahora;
-    _logoTaps++;
-    if (_logoTaps >= 7) {
-      _logoTaps = 0;
-      context.push('/research');
-    }
+    if (_toquesLogo.registrar()) context.push('/research');
   }
 
   @override

@@ -17,6 +17,7 @@ import 'services/ble_source.dart';
 import 'services/ble_source_multiplexer.dart';
 import 'services/ibeacon_core_location_service.dart';
 import 'services/positioning_service.dart';
+import 'services/preferencias_service.dart';
 import 'services/routing_service.dart';
 import 'services/simulated_ble_service.dart';
 import 'services/traza_service.dart';
@@ -44,13 +45,19 @@ final _measurementRepository = MeasurementRepository();
 final _researchExporter = ResearchExporter();
 
 // ─── Preferencias globales (ValueNotifier<bool>) ──────────────────────────────
-// Cada toggle de SettingsScreen está atado a uno de estos notifiers. En
-// Fase 4 se persistirán a disco; por ahora son in-memory.
+// Cada toggle de SettingsScreen está atado a uno de estos notifiers. Los
+// ajustes del usuario se guardan en el teléfono (ver `_preferencias`). Las
+// herramientas de calibración (snap, suavizado, traza) no: arrancan siempre
+// igual, para que una prueba olvidada no altere el punto azul otro día.
 
 final darkModeNotifier = ValueNotifier<bool>(false);
 final accesibleSoloRutasNotifier = ValueNotifier<bool>(false);
 final vozHabilitadaNotifier = ValueNotifier<bool>(false);
 final textoGrandeNotifier = ValueNotifier<bool>(false);
+
+/// Muestra la sección "Desarrollador" de Ajustes en builds de release (en
+/// debug se ve siempre). Se activa con 7 toques en "Versión".
+final modoDesarrolladorNotifier = ValueNotifier<bool>(false);
 
 /// Si false, `PositioningService` no aplica snap-to-graph: el punto no
 /// se acerca a los pasillos del grafo. Útil para calibrar sin que las
@@ -125,6 +132,24 @@ final _positioningService = PositioningService(
 final _ttsService = TtsService();
 final _trazaService = TrazaService(_positioningService, trazaActivaNotifier);
 
+/// Ajustes que sobreviven al cierre de la app. Las claves son las del archivo
+/// guardado: cambiarlas hace que el usuario pierda su elección.
+final _preferencias = PreferenciasService(
+  interruptores: {
+    'modo_oscuro': darkModeNotifier,
+    'texto_grande': textoGrandeNotifier,
+    'solo_rutas_accesibles': accesibleSoloRutasNotifier,
+    'voz_habilitada': vozHabilitadaNotifier,
+    'modo_desarrollador': modoDesarrolladorNotifier,
+  },
+  textos: {
+    'voz_elegida': (
+      valor: _ttsService.vozElegida,
+      cambiar: _ttsService.elegirVoz,
+    ),
+  },
+);
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 final _router = GoRouter(
   routes: [
@@ -189,6 +214,7 @@ final _router = GoRouter(
         vozHabilitadaNotifier: vozHabilitadaNotifier,
         ttsService: _ttsService,
         textoGrandeNotifier: textoGrandeNotifier,
+        modoDesarrolladorNotifier: modoDesarrolladorNotifier,
         modoSimulacionNotifier: modoSimulacionNotifier,
         snapHabilitadoNotifier: snapHabilitadoNotifier,
         suavizadoHabilitadoNotifier: suavizadoHabilitadoNotifier,
@@ -246,6 +272,7 @@ final _router = GoRouter(
 // ─── App ──────────────────────────────────────────────────────────────────────
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _preferencias.cargar();
   // Cargar calibración + UUID desde beacon_config.json antes de levantar
   // la UI. Si falla, los defaults aplican y el BleService usa el UUID
   // histórico hardcoded.

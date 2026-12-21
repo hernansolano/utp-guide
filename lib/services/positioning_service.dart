@@ -173,7 +173,7 @@ class PositioningService {
   Stream<BeaconReading> get beaconStreamRaw => _ble.beaconStream;
 
   /// Stream de advertisements BLE crudos, sin filtrar por UUID ni formato.
-  /// Solo emite en `kDebugMode`. Útil para la pantalla de diagnóstico que
+  /// Solo emite mientras alguien escucha. Útil para la pantalla de diagnóstico que
   /// muestra al dev qué emite el simulador o las balizas físicas, incluso
   /// si no son aceptadas por el pipeline.
   Stream<AdvertisementCrudo> get advertisementsCrudosStream =>

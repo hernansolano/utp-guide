@@ -27,8 +27,8 @@ abstract interface class BleSource {
   /// Emite **todos** los paquetes recibidos, incluso los descartados por
   /// no coincidir con el UUID del proyecto o por usar formato desconocido.
   /// Cada [AdvertisementCrudo] incluye el motivo del descarte cuando
-  /// aplica. Solo se emite si la fuente está corriendo en `kDebugMode` —
-  /// en release el stream existe pero no recibe eventos, evitando overhead.
+  /// aplica. Solo se emite mientras alguien escucha (la pantalla de
+  /// calibración), también en release.
   Stream<AdvertisementCrudo> get advertisementsCrudosStream;
 
   /// Snapshot sincrónico del estado actual.

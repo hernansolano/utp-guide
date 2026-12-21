@@ -7,6 +7,7 @@ import '../../services/tts_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/selector_voz.dart';
+import '../widgets/toques_ocultos.dart';
 
 /// Pantalla de ajustes.
 ///
@@ -15,13 +16,15 @@ import '../widgets/selector_voz.dart';
 /// se propaga a toda la app vía rebuild reactivo. Para agregar un
 /// setting nuevo: crear el notifier en `main.dart`, pasarlo aquí por
 /// constructor, agregar un `_SettingsRow` con `value:` y `onToggle:`
-/// apuntando al notifier.
-class SettingsScreen extends StatelessWidget {
+/// apuntando al notifier y, si debe sobrevivir al cierre de la app,
+/// registrarlo en `_preferencias`.
+class SettingsScreen extends StatefulWidget {
   final ValueNotifier<bool> darkModeNotifier;
   final ValueNotifier<bool> accesibleSoloRutasNotifier;
   final ValueNotifier<bool> vozHabilitadaNotifier;
   final TtsService ttsService;
   final ValueNotifier<bool> textoGrandeNotifier;
+  final ValueNotifier<bool> modoDesarrolladorNotifier;
   final ValueNotifier<bool> modoSimulacionNotifier;
   final ValueNotifier<bool> snapHabilitadoNotifier;
   final ValueNotifier<bool> suavizadoHabilitadoNotifier;
@@ -34,11 +37,29 @@ class SettingsScreen extends StatelessWidget {
     required this.vozHabilitadaNotifier,
     required this.ttsService,
     required this.textoGrandeNotifier,
+    required this.modoDesarrolladorNotifier,
     required this.modoSimulacionNotifier,
     required this.snapHabilitadoNotifier,
     required this.suavizadoHabilitadoNotifier,
     required this.trazaActivaNotifier,
   });
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _toquesVersion = ToquesOcultos();
+
+  void _onVersionTap() {
+    if (!_toquesVersion.registrar()) return;
+    widget.modoDesarrolladorNotifier.value = true;
+    _avisar('Opciones de desarrollador activadas.');
+  }
+
+  void _avisar(String mensaje) => ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(mensaje), duration: const Duration(seconds: 2)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -54,15 +75,16 @@ class SettingsScreen extends StatelessWidget {
           Expanded(
             child: ListenableBuilder(
               listenable: Listenable.merge([
-                darkModeNotifier,
-                accesibleSoloRutasNotifier,
-                vozHabilitadaNotifier,
-                ttsService.vozElegida,
-                textoGrandeNotifier,
-                modoSimulacionNotifier,
-                snapHabilitadoNotifier,
-                suavizadoHabilitadoNotifier,
-                trazaActivaNotifier,
+                widget.darkModeNotifier,
+                widget.accesibleSoloRutasNotifier,
+                widget.vozHabilitadaNotifier,
+                widget.ttsService.vozElegida,
+                widget.textoGrandeNotifier,
+                widget.modoDesarrolladorNotifier,
+                widget.modoSimulacionNotifier,
+                widget.snapHabilitadoNotifier,
+                widget.suavizadoHabilitadoNotifier,
+                widget.trazaActivaNotifier,
               ]),
               builder: (context, _) => ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -71,16 +93,16 @@ class SettingsScreen extends StatelessWidget {
                     label: 'Apariencia',
                     children: [
                       _SettingsRow(
-                        icon: darkModeNotifier.value
+                        icon: widget.darkModeNotifier.value
                             ? Icons.dark_mode_rounded
                             : Icons.light_mode_rounded,
                         title: 'Modo oscuro',
                         sub:
                             'Mejor para usar de noche o en interiores con poca luz.',
                         toggle: true,
-                        value: darkModeNotifier.value,
+                        value: widget.darkModeNotifier.value,
                         onToggle: () =>
-                            darkModeNotifier.value = !darkModeNotifier.value,
+                            widget.darkModeNotifier.value = !widget.darkModeNotifier.value,
                         isLast: true,
                       ),
                       _SettingsRow(
@@ -88,9 +110,9 @@ class SettingsScreen extends StatelessWidget {
                         title: 'Texto grande',
                         sub: 'Aumenta el tamaño en un 15 %.',
                         toggle: true,
-                        value: textoGrandeNotifier.value,
-                        onToggle: () => textoGrandeNotifier.value =
-                            !textoGrandeNotifier.value,
+                        value: widget.textoGrandeNotifier.value,
+                        onToggle: () => widget.textoGrandeNotifier.value =
+                            !widget.textoGrandeNotifier.value,
                       ),
                     ],
                   ),
@@ -102,33 +124,34 @@ class SettingsScreen extends StatelessWidget {
                         title: 'Solo rutas accesibles',
                         sub: 'Sin escaleras, con rampas y ascensor.',
                         toggle: true,
-                        value: accesibleSoloRutasNotifier.value,
-                        onToggle: () => accesibleSoloRutasNotifier.value =
-                            !accesibleSoloRutasNotifier.value,
+                        value: widget.accesibleSoloRutasNotifier.value,
+                        onToggle: () => widget.accesibleSoloRutasNotifier.value =
+                            !widget.accesibleSoloRutasNotifier.value,
                       ),
                       _SettingsRow(
                         icon: Icons.volume_up_rounded,
                         title: 'Indicaciones por voz',
                         sub: 'Lee el siguiente paso en voz alta.',
                         toggle: true,
-                        value: vozHabilitadaNotifier.value,
-                        onToggle: () => vozHabilitadaNotifier.value =
-                            !vozHabilitadaNotifier.value,
+                        value: widget.vozHabilitadaNotifier.value,
+                        onToggle: () => widget.vozHabilitadaNotifier.value =
+                            !widget.vozHabilitadaNotifier.value,
                       ),
                       _SettingsRow(
                         icon: Icons.record_voice_over_rounded,
                         title: 'Voz de las indicaciones',
-                        sub: ttsService.vozElegida.value == null
+                        sub: widget.ttsService.vozElegida.value == null
                             ? 'Automática: la mejor voz instalada.'
                             : 'Elegida por ti. Toca para cambiarla.',
-                        onTap: () => mostrarSelectorVoz(context, ttsService),
+                        onTap: () => mostrarSelectorVoz(context, widget.ttsService),
                         isLast: true,
                       ),
                     ],
                   ),
-                  // Sección "Desarrollador" solo visible en builds de debug.
-                  // En release, los usuarios nunca ven estos toggles.
-                  if (kDebugMode)
+                  // En release la sección está oculta hasta tocar 7 veces
+                  // "Versión": los usuarios no la ven, y se puede calibrar
+                  // con el .ipa, que es release (ADR-0011).
+                  if (kDebugMode || widget.modoDesarrolladorNotifier.value)
                     _SettingsGroup(
                       label: 'Desarrollador',
                       children: [
@@ -142,9 +165,9 @@ class SettingsScreen extends StatelessWidget {
                                 'Genera lecturas BLE sintéticas desde el dedo sobre el mapa, '
                                 'sin necesidad de balizas reales.',
                             toggle: true,
-                            value: modoSimulacionNotifier.value,
-                            onToggle: () => modoSimulacionNotifier.value =
-                                !modoSimulacionNotifier.value,
+                            value: widget.modoSimulacionNotifier.value,
+                            onToggle: () => widget.modoSimulacionNotifier.value =
+                                !widget.modoSimulacionNotifier.value,
                           ),
                         _SettingsRow(
                           icon: Icons.alt_route_rounded,
@@ -154,9 +177,9 @@ class SettingsScreen extends StatelessWidget {
                               'los pasillos del grafo. Su valor inicial lo '
                               'decide el entorno activo.',
                           toggle: true,
-                          value: snapHabilitadoNotifier.value,
-                          onToggle: () => snapHabilitadoNotifier.value =
-                              !snapHabilitadoNotifier.value,
+                          value: widget.snapHabilitadoNotifier.value,
+                          onToggle: () => widget.snapHabilitadoNotifier.value =
+                              !widget.snapHabilitadoNotifier.value,
                         ),
                         _SettingsRow(
                           icon: Icons.blur_on_rounded,
@@ -165,9 +188,9 @@ class SettingsScreen extends StatelessWidget {
                               'Si está OFF, el punto azul salta tal cual lo '
                               'calcula el centroide, sin deslizarse.',
                           toggle: true,
-                          value: suavizadoHabilitadoNotifier.value,
-                          onToggle: () => suavizadoHabilitadoNotifier.value =
-                              !suavizadoHabilitadoNotifier.value,
+                          value: widget.suavizadoHabilitadoNotifier.value,
+                          onToggle: () => widget.suavizadoHabilitadoNotifier.value =
+                              !widget.suavizadoHabilitadoNotifier.value,
                         ),
                         _SettingsRow(
                           icon: Icons.gesture_rounded,
@@ -177,9 +200,9 @@ class SettingsScreen extends StatelessWidget {
                               'posiciones que el sistema marca mientras '
                               'esté activo.',
                           toggle: true,
-                          value: trazaActivaNotifier.value,
-                          onToggle: () => trazaActivaNotifier.value =
-                              !trazaActivaNotifier.value,
+                          value: widget.trazaActivaNotifier.value,
+                          onToggle: () => widget.trazaActivaNotifier.value =
+                              !widget.trazaActivaNotifier.value,
                         ),
                         _SettingsRow(
                           icon: Icons.tune_rounded,
@@ -188,8 +211,24 @@ class SettingsScreen extends StatelessWidget {
                               'Ver lecturas en vivo, ajustar n y txPower, '
                               'exportar muestras como CSV.',
                           onTap: () => context.push('/calibracion'),
-                          isLast: true,
                         ),
+                        _SettingsRow(
+                          icon: Icons.biotech_outlined,
+                          title: 'Modo Investigador',
+                          sub:
+                              'Experimentos EXP1 y EXP2, con exportación a '
+                              'CSV.',
+                          onTap: () => context.push('/research'),
+                          isLast: kDebugMode,
+                        ),
+                        if (!kDebugMode)
+                          _SettingsRow(
+                            icon: Icons.visibility_off_outlined,
+                            title: 'Ocultar estas opciones',
+                            sub: 'Vuelven con 7 toques en «Versión».',
+                            onTap: () => widget.modoDesarrolladorNotifier.value = false,
+                            isLast: true,
+                          ),
                       ],
                     ),
                   _SettingsGroup(
@@ -199,6 +238,7 @@ class SettingsScreen extends StatelessWidget {
                         icon: Icons.info_outline_rounded,
                         title: 'Versión',
                         trailing: '0.1.0',
+                        onTap: _onVersionTap,
                       ),
                       _SettingsRow(
                         icon: Icons.school_outlined,

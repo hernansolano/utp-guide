@@ -285,7 +285,7 @@ class IbeaconCoreLocationService implements BleSource {
     for (final b in result.beacons) {
       if (b.rssi >= _rssiMaxPlausible) {
         // Medición inválida: reportar al diagnóstico (no al pipeline).
-        if (kDebugMode && !_crudoController.isClosed) {
+        if (_crudoController.hasListener) {
           _crudoController.add(AdvertisementCrudo(
             deviceId: 'ios:${b.major}.${b.minor}',
             rssi: b.rssi.toDouble(),
@@ -313,7 +313,7 @@ class IbeaconCoreLocationService implements BleSource {
       // Espejo en el stream crudo para que la pantalla de diagnóstico
       // muestre actividad. Acá todo está "aceptado" porque iOS solo
       // entrega beacons que matchean la región (UUID objetivo).
-      if (kDebugMode && !_crudoController.isClosed) {
+      if (_crudoController.hasListener) {
         _crudoController.add(AdvertisementCrudo(
           deviceId: 'ios:${b.major}.${b.minor}',
           rssi: b.rssi.toDouble(),
